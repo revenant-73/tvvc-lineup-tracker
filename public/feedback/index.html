@@ -1,0 +1,105 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <meta name="theme-color" content="#0B0E14" />
+    <meta name="application-name" content="TVVC Lineup Tracker" />
+    <title>TVVC Lineup Tracker • Live match</title>
+    <link rel="icon" type="image/png" href="tvvc-crest.png" />
+    <link rel="apple-touch-icon" href="tvvc-crest.png" />
+    <link rel="stylesheet" href="courtline.css" />
+    <script defer src="engine.js"></script>
+    <script defer src="ui.js"></script>
+  </head>
+  <body>
+    <header class="topbar">
+      <div class="bar-inner">
+        <a class="brand" href="#main" aria-label="TVVC Lineup Tracker match center">
+          <img src="tvvc-crest.png" alt="" width="48" height="48" />
+          <span><strong>TVVC</strong> Lineup Tracker</span>
+        </a>
+        <nav aria-label="Match navigation">
+          <a href="#main" class="active"><span data-icon="court"></span>Live match</a
+          ><button data-action="log"><span data-icon="list"></span>Rally log</button>
+        </nav>
+        <span class="device-status" id="storage"><span data-icon="device"></span>On this device</span>
+      </div>
+    </header>
+    <main id="main" tabindex="-1">
+      <section class="page-heading" aria-labelledby="page-title">
+        <div>
+          <h1 id="page-title">Match center</h1>
+          <p id="match-detail"></p>
+        </div>
+        <button class="standard" id="setup" data-action="setup">
+          <span data-icon="sliders"></span>Match setup
+        </button>
+      </section>
+      <section id="scoreboard" class="scoreboard" aria-label="Match scoreboard"></section>
+      <nav class="phone-navigation" aria-label="Jump to match controls">
+        <a href="#scoreboard">Score a rally</a>
+        <a href="#live-court">Court</a>
+        <a href="#match-recent">Recent rallies</a>
+      </nav>
+      <div class="match-grid">
+        <section id="live-court" class="panel court-panel" aria-labelledby="court-title">
+          <header class="panel-heading">
+            <h2 id="court-title"><span data-icon="court"></span>Live court</h2>
+            <span class="rotation-badge" id="rotation"></span>
+          </header>
+          <div class="court-controls">
+            <div class="segments formation-tabs" role="group" aria-label="Court formation">
+              <button data-mode="rotation">Rotation</button><button data-mode="serve">Serving</button
+              ><button data-mode="receive">Serve receive</button>
+            </div>
+            <button class="text-button" id="edit-formation" data-action="edit">
+              <span data-icon="pencil"></span>Edit
+            </button>
+          </div>
+          <div class="court-frame">
+            <div class="net-label"><span></span>NET<span></span></div>
+            <div id="court" class="court">
+              <div class="playing-area" role="img" aria-label="30 by 30 foot half-court with the attack line 10 feet from the net">
+                <div class="attack-line"></div>
+              </div>
+              <div id="markers"></div>
+            </div>
+          </div>
+          <div class="court-footer" id="court-footer"></div>
+        </section>
+        <div class="right-column">
+          <section class="panel" id="rally-entry" aria-labelledby="rally-title">
+            <header class="panel-heading">
+              <h2 id="rally-title"><span data-icon="bolt"></span>Record a rally</h2>
+              <button class="text-button" id="undo" data-action="undo">
+                <span data-icon="undo"></span>Undo
+              </button>
+            </header>
+            <div class="entry-body" id="entry-body"></div>
+          </section>
+          <section id="match-recent" class="panel" aria-labelledby="recent-title">
+            <header class="panel-heading">
+              <h2 id="recent-title"><span data-icon="history"></span>Recent rallies</h2>
+              <button class="text-button" data-action="log">View log <span data-icon="right"></span></button>
+            </header>
+            <div id="recent"></div>
+          </section>
+        </div>
+      </div>
+      <p id="notice" role="status" aria-live="polite" class="sr-only"></p>
+    </main>
+    <dialog id="dialog" aria-labelledby="dialog-title">
+      <div class="dialog-inner">
+        <div class="dialog-head">
+          <h2 id="dialog-title"></h2>
+          <button class="icon-button" data-action="close" aria-label="Close dialog">
+            <span data-icon="close"></span>
+          </button>
+        </div>
+        <div id="dialog-body"></div>
+      </div>
+    </dialog>
+    <noscript>Enable JavaScript to track a match.</noscript>
+  </body>
+</html>

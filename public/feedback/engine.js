@@ -1,0 +1,205 @@
+"use strict";
+
+const Courtline = (() => {
+  const storageKey = "courtline.match.v1";
+  const starters = [
+    { name: "M. Rivera", number: "7" }, { name: "A. Chen", number: "12" },
+    { name: "J. Brooks", number: "4" }, { name: "S. Kim", number: "9" },
+    { name: "R. Davis", number: "3" }, { name: "T. Morgan", number: "15" }
+  ];
+  const layouts = {
+    rotation: [[81, 70], [81, 23], [50, 23], [19, 23], [19, 70], [50, 70]],
+    serve: [[83, 94], [76, 22], [50, 20], [24, 22], [21, 66], [52, 73]],
+    receive: [[79, 70], [83, 22], [56, 22], [19, 51], [25, 77], [52, 70]]
+  };
+  let lastRead;
+
+  function check(condition, message) {
+    if (!condition) throw new Error(message);
+  }
+
+  function team(side) {
+    check(side === "home" || side === "away", "Select a team.");
+    return side;
+  }
+
+  function other(side) {
+    return side === "home" ? "away" : "home";
+  }
+
+  function roster(players) {
+    check(Array.isArray(players) && players.length === 6, "Enter six players in serving order.");
+    const cleaned = players.map(player => {
+      const number = String(player?.number ?? "").trim();
+      check(/^\d{1,2}$/.test(number), "Enter a one- or two-digit jersey number for each player.");
+      const name = String(player?.name ?? "").trim() || `Jersey ${number}`;
+      return { number, name };
+    });
+    check(new Set(cleaned.map(p => Number(p.number))).size === 6, "Each player on court needs a different jersey number.");
+    return cleaned;
+  }
+
+  function makeSet(number, players, firstServe, awayPlayers) {
+    return {
+      number, players: roster(players), firstServe: team(firstServe),
+      awayPlayers: awayPlayers ? roster(awayPlayers) : null,
+      rallies: [], substitutions: [], formations: {}
+    };
+  }
+
+  function createMatch({ home = "TVVC", away = "Opponent", bestOf = 3, players = starters, firstServe = "home", awayPlayers = null } = {}) {
+    home = String(home).trim();
+    away = String(away).trim();
+    bestOf = Number(bestOf);
+    check(home && away, "Enter both team names.");
+    check(bestOf === 3 || bestOf === 5, "Choose best of three or best of five.");
+    return { version: 1, home, away, bestOf, sets: [makeSet(1, players, firstServe, awayPlayers)] };
+  }
+
+  function target(match, set) {
+    return set.number === match.bestOf ? 15 : 25;
+  }
+
+  function scoreOf(set) {
+    return set.rallies.at(-1)?.score ?? { home: 0, away: 0 };
+  }
+
+  function winnerOf(match, set) {
+    const { home, away } = scoreOf(set);
+    if (Math.max(home, away) < target(match, set) || Math.abs(home - away) < 2) return null;
+    return home > away ? "home" : "away";
+  }
+
+  function currentOrder(players, rotations) {
+    const offset = rotations % 6;
+    return players.slice(offset).concat(players.slice(0, offset));
+  }
+
+  function view(match) {
+    const set = match.sets.at(-1);
+    const rotations = { home: 0, away: 0 };
+    let serving = set.firstServe;
+    for (const rally of set.rallies) {
+      if (serving !== rally.winner) rotations[rally.winner]++;
+      serving = rally.winner;
+    }
+    const slots = { home: set.players.slice(), away: set.awayPlayers?.slice() };
+    for (const sub of set.substitutions) slots[sub.side ?? "home"][sub.slot] = sub.player;
+    const lineup = currentOrder(slots.home, rotations.home);
+    const awayLineup = slots.away ? currentOrder(slots.away, rotations.away) : null;
+    const wins = { home: 0, away: 0 };
+    for (const played of match.sets) {
+      const winner = winnerOf(match, played);
+      if (winner) wins[winner]++;
+    }
+    const needed = Math.ceil(match.bestOf / 2);
+    return {
+      score: { ...scoreOf(set) }, wins, serving, lineup, awayLineup,
+      serverName: serving === "home" ? lineup[0].name : awayLineup?.[0].name ?? match.away,
+      rotation: rotations.home % 6 + 1, awayRotation: rotations.away % 6 + 1, setNumber: set.number,
+      setWinner: winnerOf(match, set), matchWinner: ["home", "away"].find(s => wins[s] >= needed) ?? null,
+      target: target(match, set)
+    };
+  }
+
+  function replaceSet(match, set) {
+    return { ...match, sets: [...match.sets.slice(0, -1), set] };
+  }
+
+  function reasons(match, winner) {
+    const set = match.sets.at(-1);
+    const serving = set.rallies.at(-1)?.winner ?? set.firstServe;
+    return ["Kill", "Block", team(winner) === serving ? "Ace" : "Service error", "Opponent error", "Other"];
+  }
+
+  function record(match, winner, reason) {
+    const before = view(match);
+    check(!before.setWinner, "This set is complete.");
+    check(reasons(match, winner).includes(reason), "Choose an outcome available for this team.");
+    const score = { ...before.score, [winner]: before.score[winner] + 1 };
+    const rally = { winner, reason, score, serving: before.serving, serverName: before.serverName, rotation: before.rotation };
+    const set = match.sets.at(-1);
+    return replaceSet(match, { ...set, rallies: [...set.rallies, rally] });
+  }
+
+  function substitute(match, zone, player, side = "home") {
+    const before = view(match);
+    check(!before.setWinner, "This set is complete.");
+    check(Number.isInteger(zone) && zone >= 1 && zone <= 6, "Choose a court position.");
+    const lineup = team(side) === "home" ? before.lineup : before.awayLineup;
+    check(lineup, "Enter the opponent serving order to track their substitutions.");
+    const players = lineup.slice();
+    players[zone - 1] = player;
+    const cleaned = roster(players);
+    const set = match.sets.at(-1);
+    // Save the starting lineup slot so the replacement follows the rotation.
+    const rotation = side === "home" ? before.rotation : before.awayRotation;
+    const slot = (zone - 1 + rotation - 1) % 6;
+    const entry = { side, slot, player: cleaned[zone - 1], afterRally: set.rallies.length };
+    return replaceSet(match, { ...set, substitutions: [...set.substitutions, entry] });
+  }
+
+  function undo(match) {
+    const set = match.sets.at(-1);
+    if (set.substitutions.at(-1)?.afterRally === set.rallies.length) {
+      return replaceSet(match, { ...set, substitutions: set.substitutions.slice(0, -1) });
+    }
+    if (set.rallies.length > 0) return replaceSet(match, { ...set, rallies: set.rallies.slice(0, -1) });
+    if (match.sets.length > 1) return { ...match, sets: match.sets.slice(0, -1) };
+    throw new Error("There is nothing to undo yet.");
+  }
+
+  function nextSet(match, options = {}) {
+    const state = view(match);
+    check(state.setWinner && !state.matchWinner, "The next set is unavailable.");
+    const last = match.sets.at(-1);
+    const set = makeSet(last.number + 1, options.players ?? last.players,
+      options.firstServe ?? other(last.firstServe),
+      options.awayPlayers === undefined ? last.awayPlayers : options.awayPlayers);
+    set.formations = { ...last.formations };
+    return { ...match, sets: [...match.sets, set] };
+  }
+
+  function formation(match, mode) {
+    check(Object.hasOwn(layouts, mode), "Choose a court view.");
+    const key = `${view(match).rotation}-${mode}`;
+    const stored = match.sets.at(-1).formations[key];
+    return stored ? stored.map(point => ({ ...point })) : layouts[mode].map(([x, y]) => ({ x, y }));
+  }
+
+  function saveFormation(match, mode, points) {
+    check(["serve", "receive"].includes(mode), "Choose a serving or serve receive formation.");
+    check(Array.isArray(points) && points.length === 6 && points.every(p =>
+      [p?.x, p?.y].every(n => Number.isFinite(n) && n >= 0 && n <= 100)), "Place all six players on the diagram.");
+    const set = match.sets.at(-1);
+    const key = `${view(match).rotation}-${mode}`;
+    return replaceSet(match, { ...set, formations: { ...set.formations, [key]: points.map(({ x, y }) => ({ x, y })) } });
+  }
+
+  function load() {
+    lastRead = localStorage.getItem(storageKey);
+    if (lastRead === null) return createMatch();
+    try {
+      const match = JSON.parse(lastRead);
+      check(match.version === 1 && match.sets.length > 0, "Unknown format.");
+      view(match);
+      return match;
+    } catch {
+      // A temporary match must not replace unreadable data on its first point.
+      lastRead = undefined;
+      throw new Error("The saved match could not be read.");
+    }
+  }
+
+  function persist(match) {
+    check(localStorage.getItem(storageKey) === lastRead, "This match changed in another tab. Reload to continue.");
+    const snapshot = JSON.stringify(match);
+    localStorage.setItem(storageKey, snapshot);
+    lastRead = snapshot;
+  }
+
+  return { createMatch, view, record, reasons, undo, substitute, nextSet, formation, saveFormation, load, persist };
+})();
+
+if (typeof window !== "undefined") window.Courtline = Courtline;
+if (typeof module !== "undefined") module.exports = Courtline;
