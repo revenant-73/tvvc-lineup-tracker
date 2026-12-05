@@ -1,0 +1,135 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { generateKeyPairSync, randomUUID, sign } from "node:crypto";
+import { readFileSync } from "node:fs";
+import { createClient } from "@libsql/client";
+import { handle } from "../server/handler.mjs";
+
+test("a Hub launch opens a private session, saves a draft, and protects revisions and coach history", async (t) => {
+  const db = createClient({ url: ":memory:" });
+  t.after(() => db.close());
+  const connect = () => ({
+    execute: db.execute.bind(db),
+    batch: db.batch.bind(db),
+    close() {},
+  });
+  for (const file of ["001_matches.sql", "002_login.sql"])
+    await db.executeMultiple(
+      readFileSync(new URL("../db/" + file, import.meta.url), "utf8"),
+    );
+  const { privateKey, publicKey } = generateKeyPairSync("ed25519");
+  const env = {
+    TRACKER_ORIGIN: "https://tracker.test",
+    HUB_ORIGIN: "https://hub.test",
+    LINEUP_VERIFY_KEY: publicKey
+      .export({ format: "der", type: "spki" })
+      .toString("base64"),
+  };
+  const get = (path, cookie = "") =>
+    handle(
+      new Request(env.TRACKER_ORIGIN + path, { headers: { cookie } }),
+      env,
+      connect,
+    );
+  const post = (path, cookie, input) =>
+    handle(
+      new Request(env.TRACKER_ORIGIN + path, {
+        method: "POST",
+        headers: {
+          cookie,
+          origin: env.TRACKER_ORIGIN,
+          "content-type": "application/json",
+        },
+        body: JSON.stringify(input),
+      }),
+      env,
+      connect,
+    );
+  const id = randomUUID();
+  async function login(coach) {
+    const start = await get("/auth/start?match=" + id);
+    const challenge = new URL(start.headers.get("location")).searchParams.get(
+      "challenge",
+    );
+    const flow = start.headers.getSetCookie()[0].split(";")[0];
+    const claims = {
+      iss: env.HUB_ORIGIN,
+      aud: env.TRACKER_ORIGIN,
+      sub: coach,
+      challenge,
+      exp: Math.floor(Date.now() / 1000) + 60,
+      jti: randomUUID(),
+    };
+    const payload = Buffer.from(JSON.stringify(claims)).toString("base64url");
+    const path =
+      "/auth/finish?code=" +
+      payload +
+      "." +
+      sign(null, Buffer.from(payload), privateKey).toString("base64url");
+    assert.equal((await get(path)).status, 403);
+    const finish = await get(path, flow);
+    assert.equal(finish.headers.get("location"), "/match?id=" + id);
+    assert.equal((await get(path, flow)).status, 403);
+    return finish.headers.getSetCookie()[0].split(";")[0];
+  }
+  assert.equal((await get("/api/matches")).status, 401);
+  const cookie = await login("coach-a");
+  const players = Array.from({ length: 6 }, (_, i) => ({
+    number: "" + (i + 1),
+    name: "Player " + (i + 1),
+  }));
+  const formationDraft = {
+    rotation: 1,
+    mode: "serve",
+    zone: 0,
+    points: players.map(() => ({ x: 10, y: 80 })),
+  };
+  const match = {
+    version: 1,
+    bestOf: 3,
+    home: "Home",
+    away: "Visitor",
+    sets: [
+      {
+        number: 1,
+        players,
+        awayPlayers: null,
+        firstServe: "home",
+        rallies: [],
+        substitutions: [],
+        formations: {},
+        formationDraft,
+      },
+    ],
+  };
+  const save = { coach: "coach-a", id, revision: 0, match };
+  assert.equal(
+    (await (await post("/api/matches", cookie, save)).json()).revision,
+    1,
+  );
+  assert.equal(
+    (await (await post("/api/matches", cookie, save)).json()).revision,
+    1,
+  );
+  assert.equal(
+    (
+      await post("/api/matches", cookie, {
+        ...save,
+        match: { ...match, away: "Other" },
+      })
+    ).status,
+    409,
+  );
+  assert.deepEqual(
+    (await (await get("/api/matches/" + id, cookie)).json()).match,
+    match,
+  );
+  const other = await login("coach-b");
+  assert.equal(
+    (await (await get("/api/matches", other)).json()).matches.length,
+    0,
+  );
+  assert.equal((await post("/api/matches", other, save)).status, 403);
+  assert.equal((await post("/auth/logout", cookie, {})).status, 204);
+  assert.equal((await get("/api/matches", cookie)).status, 401);
+});

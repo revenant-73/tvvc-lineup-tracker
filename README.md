@@ -2,6 +2,16 @@
 
 A mobile-first web application for TVVC volleyball coaches to track lineups, serving order, and substitutions during matches.
 
+## Private coach tracker
+
+The [private tracker](https://tvvc-lineup-tracker.netlify.app/) opens from the TVVC Coaches Hub. This repository owns its match interface, API, offline sync, and release. The GitHub Pages feedback app uses the shared court interface with device-local storage.
+
+Netlify builds `main` using `netlify.toml`. Run `npm ci`, `node --test tests/tracker.test.mjs`, and `node scripts/build-tracker.mjs` to check the private app. Netlify serves `dist-tracker` and the tracker function. The existing Vite build publishes the public GitHub Pages site.
+
+Apply `db/001_matches.sql` and `db/002_login.sql` to the dedicated lineup Turso database. Set production **Functions** variables `LINEUP_TURSO_DATABASE_URL`, `LINEUP_TURSO_AUTH_TOKEN`, `HUB_ORIGIN`, `TRACKER_ORIGIN`, and `LINEUP_VERIFY_KEY`. Use exact HTTPS origins without a trailing slash. The verify key is base64 DER Ed25519 SPKI. Only the Hub needs the corresponding PKCS8 private key.
+
+A coach opens the tracker online and authenticates through the Hub. A one-minute signed launch code is bound to a browser cookie and consumed once. The tracker session lasts one hour; renewal checks current Hub access. Match lists and writes are scoped to the authenticated coach. During an open match the device queues edits through loss of connectivity. On conflicting revisions, the coach can save a separate copy. Sign-out closes the tracker session; the Hub manages its own sign-in.
+
 ## Features
 
 - **Team Selection**: Choose from 10 pre-loaded TVVC teams

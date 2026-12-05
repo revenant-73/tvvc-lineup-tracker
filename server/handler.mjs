@@ -1,0 +1,96 @@
+import {
+  finish,
+  logout,
+  privateHeaders,
+  sessionCoach,
+  start,
+} from "./auth.mjs";
+import {
+  getLineupMatch,
+  lineupSave,
+  listLineupMatches,
+  matchId,
+  saveLineupMatch,
+} from "./matches.mjs";
+
+const json = (body, status = 200) =>
+  Response.json(body, { status, headers: privateHeaders });
+async function readSave(req) {
+  if (
+    req.headers.get("content-type")?.split(";")[0].trim() !== "application/json"
+  )
+    return json({ error: "Expected JSON." }, 415);
+  const reader = req.body?.getReader();
+  if (!reader) return json({ error: "Missing match." }, 400);
+  const chunks = [];
+  let bytes = 0;
+  while (true) {
+    const { value, done } = await reader.read();
+    if (done) break;
+    bytes += value.byteLength;
+    if (bytes > 1024 * 1024) {
+      await reader.cancel();
+      return json({ error: "Match exceeds the 1 MB limit." }, 413);
+    }
+    chunks.push(value);
+  }
+  try {
+    const input = lineupSave.safeParse(
+      JSON.parse(Buffer.concat(chunks).toString()),
+    );
+    return input.success ? input.data : json({ error: "Invalid match." }, 400);
+  } catch {
+    return json({ error: "Invalid JSON." }, 400);
+  }
+}
+
+export async function handle(req, env, connect) {
+  const url = new URL(req.url);
+  if (url.origin !== env.TRACKER_ORIGIN)
+    return json({ error: "Open the tracker at its configured address." }, 403);
+  const post = req.method === "POST";
+  if (post && req.headers.get("origin") !== url.origin)
+    return json({ error: "Invalid origin." }, 403);
+  if (!post && req.method !== "GET")
+    return json({ error: "Method unavailable." }, 405);
+  let db;
+  try {
+    if (url.pathname === "/auth/start" && !post) return start(req, env);
+    db = connect();
+    if (url.pathname === "/auth/finish" && !post)
+      return await finish(req, db, env);
+    if (url.pathname === "/auth/logout" && post) return await logout(req, db);
+    const coach = await sessionCoach(req, db);
+    if (!coach) return json({ error: "Sign in through the Coaches Hub." }, 401);
+    if (url.pathname === "/api/matches") {
+      if (!post)
+        return json({ coach, matches: await listLineupMatches(db, coach) });
+      const input = await readSave(req);
+      if (input instanceof Response) return input;
+      if (input.coach !== coach)
+        return json({ error: "Sign in with the original coach account." }, 403);
+      const revision = await saveLineupMatch(db, coach, input);
+      return revision
+        ? json({ revision })
+        : json({ error: "Another device saved this match." }, 409);
+    }
+    const id = url.pathname.slice("/api/matches/".length);
+    if (
+      !post &&
+      url.pathname.startsWith("/api/matches/") &&
+      matchId.safeParse(id).success
+    ) {
+      const row = await getLineupMatch(db, coach, id);
+      return json({
+        coach,
+        revision: row?.revision ?? 0,
+        match: row ? JSON.parse(row.state) : null,
+      });
+    }
+    return json({ error: "Route unavailable." }, 404);
+  } catch {
+    return json({ error: "Tracker is temporarily unavailable." }, 503);
+  } finally {
+    db?.close();
+  }
+}

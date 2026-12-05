@@ -1,6 +1,6 @@
 "use strict";
 
-(() => {
+(async () => {
   const engine = window.Courtline;
   const el = (id) => document.getElementById(id);
   const paths = {
@@ -46,15 +46,23 @@
     mode = "rotation",
     editing = false,
     storageProblem = "";
+  const privateBuild = document.querySelector('meta[name="tracker-deployment"]')?.content === "private";
+  const session = privateBuild ? await window.PrivateTracker.initialize() : null;
+  if (privateBuild && !session) return;
   try {
-    match = engine.load();
-    started = engine.hasSavedMatch();
+    match = session ? session.match || engine.createMatch() : engine.load();
+    started = session ? Boolean(session.match) : engine.hasSavedMatch();
   } catch (error) {
     match = engine.createMatch();
     storageProblem = error.message;
   }
 
   function store(updated) {
+    if (session) {
+      session.persist(updated);
+      match = updated;
+      return;
+    }
     if (!storageProblem) {
       try {
         engine.persist(updated);
@@ -271,7 +279,7 @@
     ).join("");
     dialog(
       next ? `Set ${v.setNumber + 1} setup` : correcting ? "Edit match setup" : replacing ? "Start new match" : "Set up match",
-      `<form id="setup-form">${teams}<label>First serve<select name="firstServe"><option value="home">Home team</option><option value="away" ${first === "away" ? "selected" : ""}>Away team</option></select></label><fieldset><legend>Starting lineup</legend><p class="helper roster-help">Enter the six home players in court positions. P1 is right back.</p><div class="player-fields"><span class="field-head">Pos.</span><span class="field-head">Jersey</span><span class="field-head">Player name</span>${playerFields}</div></fieldset><details class="opponent"><summary>Opponent serving order (optional)</summary><p class="helper">Enter all six jersey numbers to track the opponent’s server.</p><div class="opponent-fields">${awayFields}</div></details>${replacing ? '<label class="confirm-row"><input type="checkbox" required>Replace the current match and its history on this device.</label>' : ""}<p class="error" role="alert"></p><div class="dialog-actions">${cancel}<button class="primary" type="submit">${next ? "Start set" : correcting ? "Save setup" : replacing ? "Start new match" : "Start match"}</button></div></form>`,
+      `<form id="setup-form">${teams}<label>First serve<select name="firstServe"><option value="home">Home team</option><option value="away" ${first === "away" ? "selected" : ""}>Away team</option></select></label><fieldset><legend>Starting lineup</legend><p class="helper roster-help">Enter the six home players in court positions. P1 is right back.</p><div class="player-fields"><span class="field-head">Pos.</span><span class="field-head">Jersey</span><span class="field-head">Player name</span>${playerFields}</div></fieldset><details class="opponent"><summary>Opponent serving order (optional)</summary><p class="helper">Enter all six jersey numbers to track the opponent’s server.</p><div class="opponent-fields">${awayFields}</div></details>${replacing && !session ? '<label class="confirm-row"><input type="checkbox" required>Replace the current match and its history on this device.</label>' : ""}<p class="error" role="alert"></p><div class="dialog-actions">${cancel}<button class="primary" type="submit">${next ? "Start set" : correcting ? "Save setup" : replacing ? "Start new match" : "Start match"}</button></div></form>`,
     );
     el("setup-form").onsubmit = (e) => {
       e.preventDefault();
@@ -287,15 +295,18 @@
         awayPlayers: awayPlayers.some((p) => p.number) ? awayPlayers : null,
       };
       try {
-        commit(() => {
-          if (next) return engine.nextSet(match, options);
-          const updated = engine.createMatch({ ...options, home: data.get("home"), away: data.get("away"), bestOf: data.get("bestOf") });
-          if (correcting) {
-            updated.sets[0].formations = set.formations;
-            if (set.formationDraft) updated.sets[0].formationDraft = set.formationDraft;
-          }
-          return updated;
+        const updated = next ? engine.nextSet(match, options) : engine.createMatch({
+          ...options, home: data.get("home"), away: data.get("away"), bestOf: data.get("bestOf"),
         });
+        if (correcting) {
+          updated.sets[0].formations = set.formations;
+          if (set.formationDraft) updated.sets[0].formationDraft = set.formationDraft;
+        }
+        if (session && replacing) {
+          session.separate(updated);
+          return;
+        }
+        commit(() => updated);
         mode = "rotation";
         render();
         el("dialog").close();
@@ -464,4 +475,16 @@
     el("compact-score").hidden = entry.isIntersecting || entry.boundingClientRect.bottom > 0;
   }).observe(el("scoreboard"));
   render();
+  if (session && !started) {
+    const launch = new URL(location.href);
+    const sample = launch.searchParams.has("sample");
+    const configure = launch.searchParams.has("setup");
+    if (sample || configure) {
+      launch.searchParams.delete("sample");
+      launch.searchParams.delete("setup");
+      history.replaceState(null, "", launch);
+      if (sample) actions.sample();
+      else setup("initial");
+    }
+  }
 })();
