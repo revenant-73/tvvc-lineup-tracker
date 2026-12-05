@@ -42,41 +42,54 @@
   const sideName = (side) => escape(match[side]);
   const modeNames = { rotation: "Rotation", serve: "Serving", receive: "Serve receive" };
   let match,
+    started = false,
     mode = "rotation",
-    draft = null,
-    zone = 0,
+    editing = false,
     storageProblem = "";
   try {
     match = engine.load();
+    started = engine.hasSavedMatch();
   } catch (error) {
     match = engine.createMatch();
     storageProblem = error.message;
   }
 
-  function commit(change) {
-    const updated = change();
+  function store(updated) {
     if (!storageProblem) {
       try {
         engine.persist(updated);
       } catch (error) {
         if (error.message.includes("another tab")) throw error;
         storageProblem = error.message;
+        showStorageWarning();
       }
     }
     match = updated;
-    draft = null;
+  }
+
+  function commit(change) {
+    store(change());
+    started = true;
+    editing = false;
     render();
   }
 
+  function showStorageWarning() {
+    el("storage").classList.add("warn");
+    el("storage").textContent = "Changes are unsaved";
+    el("storage").title = storageProblem;
+  }
+
   function render() {
+    el("welcome").hidden = started;
+    el("match-navigation").hidden = !started;
+    el("match-workspace").hidden = !started;
+    if (storageProblem) showStorageWarning();
+    if (!started) return;
     const v = engine.view(match);
     const set = match.sets.at(-1);
-    el("match-detail").textContent = `Indoor volleyball · Best of ${match.bestOf}`;
-    if (storageProblem) {
-      el("storage").classList.add("warn");
-      el("storage").textContent = "Changes are unsaved";
-      el("storage").title = storageProblem;
-    }
+    el("match-detail").textContent = `${match.sample ? "Sample lineup" : "Indoor volleyball"} · Best of ${match.bestOf}`;
+    el("correct-match").textContent = engine.undoKind(match) ? "Edit team names" : "Edit match setup";
     function teamScore(side) {
       return `<div class="team-score ${side}"><div class="team-copy"><span class="team-key">${side === "home" ? "Home" : "Away"}</span><strong>${sideName(side)}</strong></div><span class="score-number">${v.score[side]}</span></div>`;
     }
@@ -91,15 +104,23 @@
       : `Serving · ${player ? sideName(v.serving) + " · " : ""}${server}`;
     el("scoreboard").innerHTML =
       `<div class="score-main">${teamScore("home")}<div class="set-status"><span class="set-chip">SET ${v.setNumber}</span><span class="set-small">${v.setWinner ? "Final" : `To ${v.target}`}</span></div>${teamScore("away")}</div><div class="score-foot"><span class="serve-line">${icon(v.setWinner ? "check" : "ball")} ${serving}</span><span class="set-totals">Sets &nbsp;<b>${v.wins.home} – ${v.wins.away}</b></span></div>`;
-    el("rotation").textContent = `Rotation ${v.rotation}`;
-    el("undo").disabled = !set.rallies.length && !set.substitutions.length && match.sets.length === 1;
+    const compactServing = v.setWinner ? `${v.matchWinner ? "Match" : "Set"} won · ${sideName(v.matchWinner || v.setWinner)}` : `Serving · ${server}${player ? " · " + sideName(v.serving) : ""}`;
+    el("compact-score").innerHTML = `<div class="compact-teams"><span>${sideName("home")}</span><strong>${v.score.home} – ${v.score.away}</strong><span>${sideName("away")}</span></div><div class="compact-detail"><b>Set ${v.setNumber}</b><span>${compactServing}</span></div>`;
+    const undo = engine.undoKind(match);
+    el("undo").disabled = !undo;
+    el("undo").innerHTML = `${icon("undo")}${undo ? "Undo " + (undo === "set" ? "set start" : undo) : "Undo"}`;
     el("entry-body").innerHTML = v.setWinner
-      ? `<div class="complete-state"><h3>${sideName(v.matchWinner || v.setWinner)} won ${v.matchWinner ? "the match" : `set ${v.setNumber}`}.</h3><button class="primary" data-action="${v.matchWinner ? "setup" : "next"}">${v.matchWinner ? "New match" : "Start next set"}</button></div>`
+      ? `<div class="complete-state"><h3>${sideName(v.matchWinner || v.setWinner)} won ${v.matchWinner ? "the match" : `set ${v.setNumber}`}.</h3><button class="primary" data-action="${v.matchWinner ? "new-match" : "next"}">${v.matchWinner ? "Start new match" : "Start next set"}</button></div>`
       : `<div class="scoring-columns">${scoringColumn("home")}${scoringColumn("away")}</div>`;
-    const rows = set.rallies.slice(-3).reverse();
+    const rows = engine.activity(set).slice(-3).reverse();
+    if (rows.length) {
+      const last = rows[0];
+      const label = last.type === "point" ? `${escape(outcomeLabel(last.winner, last.reason))} · ${sideName(last.winner)}` : `#${escape(last.incoming.number)} in, #${escape(last.outgoing.number)} out · ${sideName(last.side)}`;
+      el("compact-score").insertAdjacentHTML("beforeend", `<div class="compact-last"><b>Last</b><span>${label}</span></div>`);
+    }
     el("recent").innerHTML = rows.length
-      ? rallyRows(rows)
-      : '<p class="empty-log">The first rally will appear here.</p>';
+      ? activityRows(rows)
+      : '<p class="empty-log">Points and substitutions will appear here.</p>';
     renderCourt();
   }
 
@@ -119,34 +140,70 @@
     return `<div class="scoring-column ${side}" role="group" aria-labelledby="points-${side}"><h3 id="points-${side}"><span>Point to</span>${teamName}</h3>${buttons.join("")}</div>`;
   }
 
-  function rallyRows(rows, full = false) {
-    return `<ol class="recent-list">${rows.map((r) => `<li><span class="team-dot ${r.winner}"></span><div class="recent-info"><strong>${escape(outcomeLabel(r.winner, r.reason))}</strong><small>${sideName(r.winner)}${full ? ` · Serve: ${escape(r.serverName)} · R${r.rotation}` : ""}</small></div><span class="log-score">${r.score.home} – ${r.score.away}</span></li>`).join("")}</ol>`;
+  function activityRows(rows, fullSet = null) {
+    function jersey(player) {
+      return player.name === `Jersey ${player.number}` ? `#${escape(player.number)}` : `#${escape(player.number)} ${escape(player.name)}`;
+    }
+    return `<ol class="recent-list">${rows.map((r) => {
+      const sub = r.type === "substitution";
+      const side = sub ? r.side : r.winner;
+      const title = sub ? "Substitution" : escape(outcomeLabel(side, r.reason));
+      let detail = "";
+      if (sub) detail = ` · ${jersey(r.incoming)} in, ${jersey(r.outgoing)} out`;
+      else if (fullSet) {
+        const server = r.serving === "away" && !fullSet.awayPlayers ? sideName("away") : escape(r.serverName);
+        detail = ` · Serve: ${server} · R${r.rotation}`;
+      }
+      return `<li><span class="team-dot ${side}"></span><div class="recent-info"><strong>${title}</strong><small>${sideName(side)}${detail}</small></div><span class="log-score">${r.score.home} – ${r.score.away}</span></li>`;
+    }).join("")}</ol>`;
+  }
+
+  function setDraft(updated, draft) {
+    const set = { ...updated.sets.at(-1) };
+    if (draft) set.formationDraft = draft;
+    else delete set.formationDraft;
+    return { ...updated, sets: [...updated.sets.slice(0, -1), set] };
   }
 
   function renderMarkers() {
     const v = engine.view(match);
-    const points = draft || engine.formation(match, mode);
-    el("markers").innerHTML = v.lineup
+    const draft = editing ? match.sets.at(-1).formationDraft : null;
+    const points = draft?.points || engine.formation(match, mode);
+    const lineup = draft ? engine.lineupAtRotation(match, draft.rotation) : v.lineup;
+    el("markers").innerHTML = lineup
       .map((p, i) => {
-        const active = i === 0 && v.serving === "home" && !v.setWinner;
-        return `<div class="marker${active ? " server" : ""}${draft && i === zone ? " selected" : ""}" style="left:${points[i].x}%;top:${points[i].y}%" aria-label="Zone ${i + 1}, number ${escape(p.number)}, ${escape(p.name)}${active ? ", serving" : ""}"><span class="shirt">${escape(p.number)}</span><span class="marker-name"><span class="zone-key">P${i + 1}</span> ${escape(p.name)}</span></div>`;
+        const active = i === 0 && v.serving === "home" && !v.setWinner && (!draft || draft.rotation === v.rotation);
+        return `<div class="marker${active ? " server" : ""}${draft && i === draft.zone ? " selected" : ""}" style="left:${points[i].x}%;top:${points[i].y}%" role="img" aria-label="Position ${i + 1}, number ${escape(p.number)}, ${escape(p.name)}${active ? ", serving" : ""}"><span class="shirt">${escape(p.number)}<span class="zone-key">P${i + 1}</span>${active ? icon("ball") : ""}</span><span class="marker-name" title="${escape(p.name)}">${escape(p.name)}</span></div>`;
       })
       .join("");
   }
 
   function renderCourt() {
     const v = engine.view(match);
+    const saved = match.sets.at(-1).formationDraft;
+    const draft = editing ? saved : null;
+    el("rotation").textContent = `Rotation ${draft?.rotation || v.rotation}`;
+    el("court-title").lastChild.textContent = draft ? "Formation edit" : "Live court";
+    el("substitute").disabled = Boolean(v.setWinner);
+    el("draft-notice").hidden = !saved;
+    if (saved) {
+      const description = `Rotation ${saved.rotation} · ${modeNames[saved.mode]}`;
+      el("draft-notice").innerHTML = draft
+        ? `<strong>Editing ${description}</strong>${draft.rotation !== v.rotation ? `<span>Live court is in Rotation ${v.rotation}.</span>` : ""}`
+        : `<button class="text-button" data-action="resume-edit">${icon("pencil")}Resume Rotation ${saved.rotation} edit</button><span>${modeNames[saved.mode]}</span>`;
+    }
     document.querySelectorAll("[data-mode]").forEach((b) => {
       b.setAttribute("aria-pressed", b.dataset.mode === mode);
       b.disabled = Boolean(draft);
     });
-    el("edit-formation").hidden = mode === "rotation" || Boolean(draft) || Boolean(v.setWinner);
+    el("edit-formation").hidden = mode === "rotation" || Boolean(saved) || Boolean(v.setWinner);
     el("court").classList.toggle("editing", Boolean(draft));
     el("court").classList.toggle("service-view", mode === "serve");
     el("court-footer").classList.toggle("editing", Boolean(draft));
     if (draft) {
+      const lineup = engine.lineupAtRotation(match, draft.rotation);
       el("court-footer").innerHTML =
-        `<div class="editor-tools"><p class="helper">Choose a player, then tap the court or use the arrows to move them.</p><div class="editor-toolbar"><label>Player<select id="edit-player">${v.lineup.map((p, i) => `<option value="${i}" ${i === zone ? "selected" : ""}>P${i + 1} · #${escape(p.number)} ${escape(p.name)}</option>`).join("")}</select></label><div class="arrow-tools">${[
+        `<div class="editor-tools"><p class="helper">Choose a player, then tap the court or use the arrows to move them.</p><div class="editor-toolbar"><label>Player<select id="edit-player">${lineup.map((p, i) => `<option value="${i}" ${i === draft.zone ? "selected" : ""}>P${i + 1} · #${escape(p.number)} ${escape(p.name)}</option>`).join("")}</select></label><div class="arrow-tools">${[
           ["left", "←"],
           ["up", "↑"],
           ["down", "↓"],
@@ -158,7 +215,7 @@
           )}</div></div><div class="dialog-actions"><button class="standard" data-action="cancel-edit">Cancel</button><button class="primary" data-action="save-edit">Save formation</button></div></div>`;
     } else {
       el("court-footer").innerHTML =
-        `<span class="court-note">${icon("court")} ${sideName("home")} lineup</span><button class="text-button" data-action="sub" ${v.setWinner ? "disabled" : ""}>${icon("swap")}Substitute</button>`;
+        `<span class="court-note">${icon("court")} ${sideName("home")} lineup</span>`;
     }
     renderMarkers();
   }
@@ -170,15 +227,37 @@
     el("dialog").scrollTop = 0;
   }
   const cancel = '<button type="button" class="standard" data-action="close">Cancel</button>';
-  function setup(next = false) {
+  function teamFields(home, away) {
+    return `<div class="form-row"><label>Home team<input name="home" value="${escape(home)}" required maxlength="48"></label><label>Away team<input name="away" value="${escape(away)}" required maxlength="48"></label></div>`;
+  }
+
+  function editTeamNames() {
+    dialog("Edit team names", `<form id="names-form">${teamFields(match.home, match.away)}<p class="error" role="alert"></p><div class="dialog-actions">${cancel}<button class="primary" type="submit">Save names</button></div></form>`);
+    el("names-form").onsubmit = (e) => {
+      e.preventDefault();
+      const data = new FormData(e.currentTarget);
+      try {
+        commit(() => engine.renameTeams(match, data.get("home"), data.get("away")));
+        el("dialog").close();
+        announce("Team names updated.");
+      } catch (error) {
+        formError(error);
+      }
+    };
+  }
+
+  function setup(intent) {
+    const next = intent === "next";
+    const correcting = intent === "correct";
+    const replacing = started && intent === "new";
     const set = match.sets.at(-1);
     const v = engine.view(match);
-    const played = match.sets.length > 1 || set.rallies.length || set.substitutions.length;
-    const first = next ? (set.firstServe === "home" ? "away" : "home") : set.firstServe;
-    const players = set.players;
+    const first = next ? (set.firstServe === "home" ? "away" : "home") : correcting ? set.firstServe : "home";
+    const reuseHome = next || correcting || (replacing && !match.sample);
+    const players = reuseHome ? set.players : Array.from({ length: 6 }, () => ({}));
     const teams = next
       ? ""
-      : `<div class="form-row"><label>Home team<input name="home" value="${sideName("home")}" required maxlength="48"></label><label>Away team<input name="away" value="${sideName("away")}" required maxlength="48"></label></div><label>Match format<select name="bestOf"><option value="3">Best of 3 sets</option><option value="5" ${match.bestOf === 5 ? "selected" : ""}>Best of 5 sets</option></select></label>`;
+      : `${teamFields(match.home, correcting ? match.away : "")}<label>Match format<select name="bestOf"><option value="3">Best of 3 sets</option><option value="5" ${match.bestOf === 5 ? "selected" : ""}>Best of 5 sets</option></select></label>`;
     const playerFields = players
       .map(
         (p, i) =>
@@ -188,11 +267,11 @@
     const awayFields = Array.from(
       { length: 6 },
       (_, i) =>
-        `<label>P${i + 1}<input aria-label="Away position ${i + 1} jersey number" name="away${i}" value="${escape(set.awayPlayers?.[i]?.number)}" maxlength="2" pattern="[0-9]{1,2}" inputmode="numeric"></label>`,
+        `<label>P${i + 1}<input aria-label="Away position ${i + 1} jersey number" name="away${i}" value="${escape(next || correcting ? set.awayPlayers?.[i]?.number : "")}" maxlength="2" pattern="[0-9]{1,2}" inputmode="numeric"></label>`,
     ).join("");
     dialog(
-      next ? `Set ${v.setNumber + 1} setup` : "Match setup",
-      `<form id="setup-form">${teams}<label>First serve<select name="firstServe"><option value="home">Home team</option><option value="away" ${first === "away" ? "selected" : ""}>Away team</option></select></label><fieldset><legend>Starting lineup</legend><p class="helper roster-help">Enter the six home players in court positions. P1 is right back.</p><div class="player-fields"><span class="field-head">Pos.</span><span class="field-head">Jersey</span><span class="field-head">Player name</span>${playerFields}</div></fieldset><details class="opponent"><summary>Opponent serving order (optional)</summary><p class="helper">Enter all six jersey numbers to track the opponent’s server.</p><div class="opponent-fields">${awayFields}</div></details>${!next && played ? '<label class="confirm-row"><input type="checkbox" required>Replace the current match and its rally history on this device.</label>' : ""}<p class="error" role="alert"></p><div class="dialog-actions">${cancel}<button class="primary" type="submit">${next ? "Start set" : played ? "Start new match" : "Save setup"}</button></div></form>`,
+      next ? `Set ${v.setNumber + 1} setup` : correcting ? "Edit match setup" : replacing ? "Start new match" : "Set up match",
+      `<form id="setup-form">${teams}<label>First serve<select name="firstServe"><option value="home">Home team</option><option value="away" ${first === "away" ? "selected" : ""}>Away team</option></select></label><fieldset><legend>Starting lineup</legend><p class="helper roster-help">Enter the six home players in court positions. P1 is right back.</p><div class="player-fields"><span class="field-head">Pos.</span><span class="field-head">Jersey</span><span class="field-head">Player name</span>${playerFields}</div></fieldset><details class="opponent"><summary>Opponent serving order (optional)</summary><p class="helper">Enter all six jersey numbers to track the opponent’s server.</p><div class="opponent-fields">${awayFields}</div></details>${replacing ? '<label class="confirm-row"><input type="checkbox" required>Replace the current match and its history on this device.</label>' : ""}<p class="error" role="alert"></p><div class="dialog-actions">${cancel}<button class="primary" type="submit">${next ? "Start set" : correcting ? "Save setup" : replacing ? "Start new match" : "Start match"}</button></div></form>`,
     );
     el("setup-form").onsubmit = (e) => {
       e.preventDefault();
@@ -208,19 +287,19 @@
         awayPlayers: awayPlayers.some((p) => p.number) ? awayPlayers : null,
       };
       try {
-        commit(() =>
-          next
-            ? engine.nextSet(match, options)
-            : engine.createMatch({
-                ...options,
-                home: data.get("home"),
-                away: data.get("away"),
-                bestOf: data.get("bestOf"),
-              }),
-        );
+        commit(() => {
+          if (next) return engine.nextSet(match, options);
+          const updated = engine.createMatch({ ...options, home: data.get("home"), away: data.get("away"), bestOf: data.get("bestOf") });
+          if (correcting) {
+            updated.sets[0].formations = set.formations;
+            if (set.formationDraft) updated.sets[0].formationDraft = set.formationDraft;
+          }
+          return updated;
+        });
         mode = "rotation";
         render();
         el("dialog").close();
+        el("main").focus();
         announce(next ? "Next set started." : "Match setup saved.");
       } catch (error) {
         formError(error);
@@ -262,14 +341,14 @@
   }
   function showLog() {
     dialog(
-      "Rally log",
+      "Match log",
       match.sets
         .slice()
         .reverse()
-        .map(
-          (s) =>
-            `<section class="log-group"><h3>Set ${s.number} · ${s.rallies.length} ${s.rallies.length === 1 ? "rally" : "rallies"}</h3>${s.rallies.length ? rallyRows(s.rallies.slice().reverse(), true) : '<p class="empty-log">No rallies recorded yet.</p>'}</section>`,
-        )
+        .map((s) => {
+          const rows = engine.activity(s).reverse();
+          return `<section class="log-group"><h3>Set ${s.number} · ${s.rallies.length} ${s.rallies.length === 1 ? "rally" : "rallies"} · ${s.substitutions.length} ${s.substitutions.length === 1 ? "substitution" : "substitutions"}</h3>${rows.length ? activityRows(rows, s) : '<p class="empty-log">No activity yet.</p>'}</section>`;
+        })
         .join(""),
     );
   }
@@ -280,32 +359,50 @@
     el("notice").textContent = message;
   }
   const actions = {
-    setup: () => setup(),
-    next: () => setup(true),
+    setup: () => setup("initial"),
+    sample: () => {
+      commit(() => ({ ...engine.createMatch(), sample: true }));
+      el("main").focus();
+      announce("Sample lineup started.");
+    },
+    "new-match": () => setup("new"),
+    correct: () => engine.undoKind(match) ? editTeamNames() : setup("correct"),
+    next: () => setup("next"),
     sub: substitution,
     log: showLog,
     close: () => el("dialog").close(),
     undo: () => {
+      const kind = engine.undoKind(match);
       commit(() => engine.undo(match));
-      announce("Last action undone.");
+      announce(kind === "set" ? "Returned to the previous set." : `${kind === "point" ? "Point" : "Substitution"} undone.`);
     },
     edit: () => {
-      draft = engine.formation(match, mode);
-      zone = 0;
+      store(setDraft(match, { rotation: engine.view(match).rotation, mode, points: engine.formation(match, mode), zone: 0 }));
+      editing = true;
+      renderCourt();
+      el("edit-player").focus();
+    },
+    "resume-edit": () => {
+      mode = match.sets.at(-1).formationDraft.mode;
+      editing = true;
       renderCourt();
       el("edit-player").focus();
     },
     "cancel-edit": () => {
-      draft = null;
-      renderCourt();
-      el("edit-formation").focus();
+      commit(() => setDraft(match, null));
+      focusCourtControls();
     },
     "save-edit": () => {
-      commit(() => engine.saveFormation(match, mode, draft));
-      el("edit-formation").focus();
+      const draft = match.sets.at(-1).formationDraft;
+      commit(() => setDraft(engine.saveFormation(match, draft.mode, draft.points, draft.rotation), null));
+      focusCourtControls();
       announce("Formation saved.");
     },
   };
+  function focusCourtControls() {
+    const target = el("edit-formation").hidden ? document.querySelector('[data-mode][aria-pressed="true"]') : el("edit-formation");
+    target.focus();
+  }
   document.addEventListener("click", (e) => {
     const button = e.target.closest("button");
     if (!button || button.disabled) return;
@@ -323,9 +420,11 @@
         const focus = document.querySelector(`[data-winner="${d.winner}"][data-reason="${d.reason}"]`) || el("undo");
         focus?.focus({ preventScroll: true });
       }
-      if (d.nudge && draft) {
+      if (d.nudge && editing) {
+        const draft = match.sets.at(-1).formationDraft;
+        const point = draft.points[draft.zone];
         const [dx, dy] = { up: [0, -2], down: [0, 2], left: [-2, 0], right: [2, 0] }[d.nudge];
-        move(draft[zone].x + dx, draft[zone].y + dy);
+        move(point.x + dx, point.y + dy);
       }
     } catch (error) {
       dialog("Match update", `<p class="dialog-copy">${escape(error.message)}</p>`);
@@ -333,22 +432,36 @@
   });
   document.addEventListener("change", (e) => {
     if (e.target.id === "edit-player") {
-      zone = Number(e.target.value);
-      renderMarkers();
+      changeDraft({ zone: Number(e.target.value) });
     }
   });
+  function changeDraft(changes) {
+    const draft = match.sets.at(-1).formationDraft;
+    try {
+      store(setDraft(match, { ...draft, ...changes }));
+      renderMarkers();
+    } catch (error) {
+      dialog("Match update", `<p class="dialog-copy">${escape(error.message)}</p>`);
+    }
+  }
+
   function move(x, y) {
-    draft[zone] = {
+    const draft = match.sets.at(-1).formationDraft;
+    const points = draft.points.slice();
+    points[draft.zone] = {
       x: Math.round(Math.max(6, Math.min(94, x))),
       y: Math.round(Math.max(8, Math.min(94, y))),
     };
-    renderMarkers();
+    changeDraft({ points });
   }
   el("court").addEventListener("click", (e) => {
-    if (!draft) return;
+    if (!editing) return;
     const r = el("court").getBoundingClientRect();
     move(((e.clientX - r.left) * 100) / r.width, ((e.clientY - r.top) * 100) / r.height);
   });
   document.querySelectorAll("[data-icon]").forEach((x) => (x.innerHTML = svg(x.dataset.icon)));
+  new IntersectionObserver(([entry]) => {
+    el("compact-score").hidden = entry.isIntersecting || entry.boundingClientRect.bottom > 0;
+  }).observe(el("scoreboard"));
   render();
 })();

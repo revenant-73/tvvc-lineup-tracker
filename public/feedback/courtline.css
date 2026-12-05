@@ -147,6 +147,68 @@ main {
 main {
   padding-bottom: 36px;
 }
+.welcome {
+  display: grid;
+  place-items: center;
+  min-height: min(70vh, 640px);
+  padding: 40px 0;
+}
+.welcome-inner {
+  width: min(100%, 540px);
+  padding: clamp(24px, 5vw, 48px);
+  background: var(--bar);
+  color: white;
+  border-radius: 12px;
+  border-top: 5px solid var(--home);
+}
+.welcome-inner img {
+  display: block;
+  margin-bottom: 20px;
+}
+.welcome h1 {
+  margin: 0;
+  font: 650 clamp(2.4rem, 6vw, 3.5rem)/1.05 var(--display);
+  letter-spacing: -.045em;
+}
+.welcome p {
+  margin: 12px 0 24px;
+  line-height: 1.5;
+  color: #d4dfda;
+}
+.welcome-actions, .match-actions, .court-heading-actions {
+  display: flex;
+  gap: 8px 12px;
+  flex-wrap: wrap;
+  align-items: center;
+}
+.welcome .standard {
+  color: var(--ink);
+}
+.match-actions, .court-heading-actions {
+  justify-content: flex-end;
+}
+.court-heading-actions .text-button {
+  flex-shrink: 0;
+}
+.court-panel .panel-heading {
+  flex-wrap: wrap;
+}
+.draft-notice {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px 10px;
+  margin: 0 18px 10px;
+  padding: 6px 10px;
+  color: var(--home-dark);
+  background: var(--teal-wash);
+  border-radius: 4px;
+  font-size: .85rem;
+}
+.draft-notice .text-button {
+  padding-block: 0;
+}
 .page-heading {
   display: flex;
   justify-content: space-between;
@@ -463,6 +525,7 @@ p {
   pointer-events: none;
 }
 .marker .shirt {
+  position: relative;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -471,7 +534,7 @@ p {
   background: white;
   border-radius: 50%;
   color: var(--ink);
-  font: 700 1.15rem/1 var(--display);
+  font: 700 1.3rem/1 var(--display);
   border: 2px solid #164f54;
   box-shadow: 0 2px 1px #173b2c33;
 }
@@ -480,6 +543,19 @@ p {
   color: white;
   border: 2px solid white;
   outline: 1px solid var(--ink);
+}
+.shirt .icon {
+  position: absolute;
+  bottom: -1px;
+  right: -8px;
+  background: white;
+  color: var(--home-dark);
+  border: 1px solid var(--ink);
+  border-radius: 50%;
+}
+.shirt .icon svg {
+  width: 17px;
+  height: 17px;
 }
 .marker.selected .shirt {
   outline: 3px solid #ff9b91;
@@ -491,7 +567,7 @@ p {
   overflow: hidden;
   text-overflow: ellipsis;
   color: var(--ink);
-  font-size: 0.75rem;
+  font-size: clamp(.85rem, 1.15vw, 1rem);
   font-weight: 750;
   line-height: 1.15;
   background: #e9fbfaf2;
@@ -499,9 +575,16 @@ p {
   border-radius: 3px;
 }
 .marker .zone-key {
-  font-size: 0.54rem;
-  letter-spacing: 0.06em;
-  margin-right: 3px;
+  position: absolute;
+  left: -9px;
+  bottom: -2px;
+  border: 1px solid #26736e;
+  border-radius: 3px;
+  padding: 1px 3px;
+  color: #133d40;
+  background: #c9f0e9;
+  font: 700 .72rem/1.1 "Segoe UI", sans-serif;
+  letter-spacing: 0;
 }
 .court-footer {
   display: flex;
@@ -521,7 +604,7 @@ p {
 .court-note .icon {
   color: var(--home);
 }
-.phone-navigation {
+.phone-bar {
   display: none;
 }
 .entry-body {
@@ -870,6 +953,11 @@ legend {
   }
   .page-heading {
     margin: 19px 0 13px;
+    flex-wrap: wrap;
+    gap: 6px 12px;
+  }
+  .match-actions {
+    justify-content: flex-start;
   }
   .page-heading h1 {
     font-size: 2.15rem;
@@ -917,13 +1005,60 @@ legend {
     padding: 7px 12px;
     font-size: 0.73rem;
   }
-  .phone-navigation {
+  .phone-bar {
     position: sticky;
     top: 0;
-    z-index: 2;
-    display: flex;
+    z-index: 3;
+    display: block;
     margin-top: 8px;
     background: var(--paper);
+  }
+  #compact-score {
+    padding: 6px 12px;
+    background: var(--bar);
+    color: white;
+    border-radius: 0 0 6px 6px;
+  }
+  .compact-teams {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+    align-items: baseline;
+    gap: 8px;
+    font: 650 1.07rem/1.2 var(--display);
+  }
+  .compact-teams span,
+  .compact-detail span,
+  .compact-last span {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .compact-teams span:first-child {
+    color: #93e2de;
+  }
+  .compact-teams span:last-child {
+    text-align: right;
+    color: #ffb7af;
+  }
+  .compact-teams strong {
+    font-size: 1.35rem;
+    font-variant-numeric: tabular-nums;
+  }
+  .compact-detail, .compact-last {
+    display: flex;
+    align-items: baseline;
+    gap: 8px;
+    margin-top: 2px;
+    color: #dce6e6;
+    font-size: .77rem;
+    line-height: 1.3;
+  }
+  .compact-detail b, .compact-last b {
+    flex: none;
+    min-width: 31px;
+  }
+  .phone-navigation {
+    display: flex;
     border-bottom: 1px solid var(--line);
     color: var(--home);
     font-size: 0.86rem;
@@ -946,7 +1081,7 @@ legend {
     gap: 12px;
   }
   #rally-entry, #live-court, #match-recent {
-    scroll-margin-top: 52px;
+    scroll-margin-top: 128px;
   }
   .right-column {
     display: contents;
@@ -973,6 +1108,22 @@ legend {
     min-height: 44px;
     padding-block: 4px;
   }
+  .court-panel .panel-heading {
+    gap: 4px 8px;
+  }
+  .court-heading-actions {
+    gap: 6px;
+    margin-left: auto;
+  }
+  .court-heading-actions .rotation-badge {
+    padding-inline: 6px;
+  }
+  .court-frame {
+    padding-inline: 10px;
+  }
+  .draft-notice {
+    margin-inline: 12px;
+  }
   .entry-body {
     padding: 10px 14px 14px;
   }
@@ -984,6 +1135,14 @@ legend {
   }
 }
 @media (max-width: 380px) {
+  .court-frame {
+    margin-inline: 6px;
+    padding-inline: 7px;
+  }
+  .marker-name {
+    padding-inline: 3px;
+    font: 650 .94rem/1.15 var(--display);
+  }
   .bar-inner {
     gap: 12px;
   }

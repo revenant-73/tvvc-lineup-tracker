@@ -47,13 +47,17 @@ const Courtline = (() => {
     };
   }
 
-  function createMatch({ home = "TVVC", away = "Opponent", bestOf = 3, players = starters, firstServe = "home", awayPlayers = null } = {}) {
-    home = String(home).trim();
-    away = String(away).trim();
-    bestOf = Number(bestOf);
+  function renameTeams(match, home, away) {
+    home = String(home ?? "").trim();
+    away = String(away ?? "").trim();
     check(home && away, "Enter both team names.");
+    return { ...match, home, away };
+  }
+
+  function createMatch({ home = "TVVC", away = "Opponent", bestOf = 3, players = starters, firstServe = "home", awayPlayers = null } = {}) {
+    bestOf = Number(bestOf);
     check(bestOf === 3 || bestOf === 5, "Choose best of three or best of five.");
-    return { version: 1, home, away, bestOf, sets: [makeSet(1, players, firstServe, awayPlayers)] };
+    return renameTeams({ version: 1, bestOf, sets: [makeSet(1, players, firstServe, awayPlayers)] }, home, away);
   }
 
   function target(match, set) {
@@ -75,6 +79,21 @@ const Courtline = (() => {
     return players.slice(offset).concat(players.slice(0, offset));
   }
 
+  function rosterSlots(set) {
+    const slots = { home: set.players.slice(), away: set.awayPlayers?.slice() };
+    for (const sub of set.substitutions) slots[sub.side ?? "home"][sub.slot] = sub.player;
+    return slots;
+  }
+
+  function checkRotation(rotation) {
+    check(Number.isInteger(rotation) && rotation >= 1 && rotation <= 6, "Choose a rotation from 1 to 6.");
+  }
+
+  function lineupAtRotation(match, rotation) {
+    checkRotation(rotation);
+    return currentOrder(rosterSlots(match.sets.at(-1)).home, rotation - 1);
+  }
+
   function view(match) {
     const set = match.sets.at(-1);
     const rotations = { home: 0, away: 0 };
@@ -83,8 +102,7 @@ const Courtline = (() => {
       if (serving !== rally.winner) rotations[rally.winner]++;
       serving = rally.winner;
     }
-    const slots = { home: set.players.slice(), away: set.awayPlayers?.slice() };
-    for (const sub of set.substitutions) slots[sub.side ?? "home"][sub.slot] = sub.player;
+    const slots = rosterSlots(set);
     const lineup = currentOrder(slots.home, rotations.home);
     const awayLineup = slots.away ? currentOrder(slots.away, rotations.away) : null;
     const wins = { home: 0, away: 0 };
@@ -139,13 +157,44 @@ const Courtline = (() => {
     return replaceSet(match, { ...set, substitutions: [...set.substitutions, entry] });
   }
 
+  // Interleave substitutions at their recorded rally count. Replaying service slots
+  // also recovers the outgoing player for matches saved before the activity view.
+  function activity(set) {
+    const events = [];
+    const slots = { home: set.players.slice(), away: set.awayPlayers?.slice() };
+    let nextSub = 0;
+    let score = { home: 0, away: 0 };
+    for (let count = 0; count <= set.rallies.length; count++) {
+      if (count > 0) {
+        const rally = set.rallies[count - 1];
+        events.push({ type: "point", ...rally });
+        score = rally.score;
+      }
+      while (set.substitutions[nextSub]?.afterRally === count) {
+        const sub = set.substitutions[nextSub++];
+        const side = sub.side ?? "home";
+        events.push({ type: "substitution", side, outgoing: slots[side][sub.slot], incoming: sub.player, score });
+        slots[side][sub.slot] = sub.player;
+      }
+    }
+    return events;
+  }
+
+  function undoKind(match) {
+    const set = match.sets.at(-1);
+    if (set.substitutions.at(-1)?.afterRally === set.rallies.length) return "substitution";
+    if (set.rallies.length) return "point";
+    return match.sets.length > 1 ? "set" : null;
+  }
+
   function undo(match) {
     const set = match.sets.at(-1);
-    if (set.substitutions.at(-1)?.afterRally === set.rallies.length) {
+    const kind = undoKind(match);
+    if (kind === "substitution") {
       return replaceSet(match, { ...set, substitutions: set.substitutions.slice(0, -1) });
     }
-    if (set.rallies.length > 0) return replaceSet(match, { ...set, rallies: set.rallies.slice(0, -1) });
-    if (match.sets.length > 1) return { ...match, sets: match.sets.slice(0, -1) };
+    if (kind === "point") return replaceSet(match, { ...set, rallies: set.rallies.slice(0, -1) });
+    if (kind === "set") return { ...match, sets: match.sets.slice(0, -1) };
     throw new Error("There is nothing to undo yet.");
   }
 
@@ -160,19 +209,21 @@ const Courtline = (() => {
     return { ...match, sets: [...match.sets, set] };
   }
 
-  function formation(match, mode) {
+  function formation(match, mode, rotation = view(match).rotation) {
+    checkRotation(rotation);
     check(Object.hasOwn(layouts, mode), "Choose a court view.");
-    const key = `${view(match).rotation}-${mode}`;
+    const key = `${rotation}-${mode}`;
     const stored = match.sets.at(-1).formations[key];
     return stored ? stored.map(point => ({ ...point })) : layouts[mode].map(([x, y]) => ({ x, y }));
   }
 
-  function saveFormation(match, mode, points) {
+  function saveFormation(match, mode, points, rotation = view(match).rotation) {
+    checkRotation(rotation);
     check(["serve", "receive"].includes(mode), "Choose a serving or serve receive formation.");
     check(Array.isArray(points) && points.length === 6 && points.every(p =>
       [p?.x, p?.y].every(n => Number.isFinite(n) && n >= 0 && n <= 100)), "Place all six players on the diagram.");
     const set = match.sets.at(-1);
-    const key = `${view(match).rotation}-${mode}`;
+    const key = `${rotation}-${mode}`;
     return replaceSet(match, { ...set, formations: { ...set.formations, [key]: points.map(({ x, y }) => ({ x, y })) } });
   }
 
@@ -198,7 +249,14 @@ const Courtline = (() => {
     lastRead = snapshot;
   }
 
-  return { createMatch, view, record, reasons, undo, substitute, nextSet, formation, saveFormation, load, persist };
+  function hasSavedMatch() {
+    return typeof lastRead === "string";
+  }
+
+  return {
+    createMatch, renameTeams, view, record, reasons, activity, undoKind, undo, substitute,
+    nextSet, lineupAtRotation, formation, saveFormation, load, hasSavedMatch, persist
+  };
 })();
 
 if (typeof window !== "undefined") window.Courtline = Courtline;
