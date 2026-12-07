@@ -31,7 +31,7 @@ window.PrivateTracker = (() => {
     const rows = new Map(matches.map(row => [row.id, row]));
     for (const pending of deviceMatches(coach)) rows.set(pending.id, pending);
     const section = el("private-home");
-    section.innerHTML = `<div class="page-heading"><h1>My matches</h1><a class="primary" id="start-private">Start a match</a></div><ul id="lineup-history" class="private-history"></ul>`;
+    section.innerHTML = `<div class="page-heading"><h1>My matches</h1><div class="match-actions"><button class="standard" data-roster-editor>My roster</button><a class="primary" id="start-private">Start a match</a></div></div><ul id="lineup-history" class="private-history"></ul>`;
     el("start-private").href = matchURL(crypto.randomUUID()) + "&setup=1";
     const list = el("lineup-history");
     const items = [...rows.values()].sort((a, b) => String(b.updated || "").localeCompare(String(a.updated || "")));
@@ -110,6 +110,7 @@ window.PrivateTracker = (() => {
       const data = await response.json();
       if (typeof data.coach !== "string" || !data.coach) throw Error();
       coach = data.coach;
+      window.TeamRoster.connect(coach, data.roster);
       if (localStorage.getItem(sessionKey) !== coach) localStorage.setItem(sessionKey, coach);
       window.addEventListener("storage", event => {
         if ((event.key === sessionKey && event.newValue !== coach) || event.key === null) {

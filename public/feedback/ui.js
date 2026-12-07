@@ -264,6 +264,53 @@
     };
   }
 
+  function teamPlayers(side, includeMatch) {
+    const players = new Map();
+    function add(player) { players.set(Number(player.number), player); }
+    if (side === "home") window.TeamRoster.players().forEach(add);
+    if (includeMatch) {
+      for (const set of match.sets) {
+        (side === "home" ? set.players : set.awayPlayers || []).forEach(add);
+        set.substitutions.filter(sub => (sub.side ?? "home") === side).forEach(sub => add(sub.player));
+      }
+    }
+    return Array.from(players.values()).sort((a, b) => Number(a.number) - Number(b.number));
+  }
+
+  function playerPicker(container, label, choices, initial = {}) {
+    container.replaceChildren();
+    const manual = document.createElement("div");
+    manual.className = "manual-player";
+    manual.innerHTML = '<input inputmode="numeric" pattern="[0-9]{1,2}" maxlength="2" placeholder="#"><input maxlength="48" placeholder="Player name">';
+    const [number, name] = manual.children;
+    number.setAttribute("aria-label", label + " jersey number");
+    name.setAttribute("aria-label", label + " player name");
+    number.value = initial.number || "";
+    name.value = initial.name || "";
+    const select = document.createElement("select");
+    if (choices.length) {
+      select.setAttribute("aria-label", label);
+      select.required = true;
+      select.add(new Option("Choose a player", ""));
+      for (const player of choices) select.add(new Option(`#${player.number} · ${player.name}`, player.number));
+      select.add(new Option("Enter another player…", "manual"));
+      const selected = choices.find(p => p.number === initial.number && p.name === initial.name);
+      select.value = selected?.number ?? (initial.number || initial.name ? "manual" : "");
+      container.append(select);
+    }
+    function update() {
+      manual.hidden = choices.length > 0 && select.value !== "manual";
+      number.disabled = name.disabled = manual.hidden;
+      number.required = !manual.hidden;
+    }
+    select.onchange = update;
+    update();
+    container.append(manual);
+    return () => manual.hidden
+      ? choices.find(p => p.number === select.value) || {}
+      : { number: number.value, name: name.value };
+  }
+
   function setup(intent) {
     const next = intent === "next";
     const correcting = intent === "correct";
@@ -276,12 +323,6 @@
     const teams = next
       ? ""
       : `${teamFields(match.home, correcting ? match.away : "")}<label>Match format<select name="bestOf"><option value="3">Best of 3 sets</option><option value="5" ${match.bestOf === 5 ? "selected" : ""}>Best of 5 sets</option></select></label>`;
-    const playerFields = players
-      .map(
-        (p, i) =>
-          `<span>P${i + 1}</span><input aria-label="Position ${i + 1} jersey number" name="number${i}" value="${escape(p.number)}" maxlength="2" pattern="[0-9]{1,2}" inputmode="numeric" required><input aria-label="Position ${i + 1} player name" name="name${i}" value="${escape(p.name)}" maxlength="48">`,
-      )
-      .join("");
     const awayFields = Array.from(
       { length: 6 },
       (_, i) =>
@@ -289,15 +330,29 @@
     ).join("");
     dialog(
       next ? `Set ${v.setNumber + 1} setup` : correcting ? "Edit match setup" : replacing ? "Start new match" : "Set up match",
-      `<form id="setup-form">${teams}<label>First serve<select name="firstServe"><option value="home">Home team</option><option value="away" ${first === "away" ? "selected" : ""}>Away team</option></select></label><fieldset><legend>Starting lineup</legend><p class="helper roster-help">Enter the six home players in court positions. P1 is right back.</p><div class="player-fields"><span class="field-head">Pos.</span><span class="field-head">Jersey</span><span class="field-head">Player name</span>${playerFields}</div></fieldset><details class="opponent"><summary>Opponent serving order (optional)</summary><p class="helper">Enter all six jersey numbers to track the opponent’s server.</p><div class="opponent-fields">${awayFields}</div></details>${replacing && !session ? '<label class="confirm-row"><input type="checkbox" required>Replace the current match and its history on this device.</label>' : ""}<p class="error" role="alert"></p><div class="dialog-actions">${cancel}<button class="primary" type="submit">${next ? "Start set" : correcting ? "Save setup" : replacing ? "Start new match" : "Start match"}</button></div></form>`,
+      `<form id="setup-form">${teams}<label>First serve<select name="firstServe"><option value="home">Home team</option><option value="away" ${first === "away" ? "selected" : ""}>Away team</option></select></label><fieldset><legend>Starting lineup</legend><p class="helper roster-help">Enter the six home players in court positions. P1 is right back.</p><button type="button" class="text-button" data-roster-editor>Manage roster</button><div id="starting-six"></div></fieldset><details class="opponent"><summary>Opponent serving order (optional)</summary><p class="helper">Enter all six jersey numbers to track the opponent’s server.</p><div class="opponent-fields">${awayFields}</div></details>${replacing && !session ? '<label class="confirm-row"><input type="checkbox" required>Replace the current match and its history on this device.</label>' : ""}<p class="error" role="alert"></p><div class="dialog-actions">${cancel}<button class="primary" type="submit">${next ? "Start set" : correcting ? "Save setup" : replacing ? "Start new match" : "Start match"}</button></div></form>`,
     );
-    el("setup-form").onsubmit = (e) => {
+    const form = el("setup-form");
+    let starters = [];
+    function drawStarters() {
+      const previous = starters.length ? starters.map(read => read()) : players;
+      const choices = teamPlayers("home", (next || correcting) && !match.sample);
+      const fields = el("starting-six");
+      fields.replaceChildren();
+      starters = previous.map((player, index) => {
+        const row = document.createElement("div");
+        row.className = "starter-row";
+        row.innerHTML = `<strong>P${index + 1}</strong><div></div>`;
+        fields.append(row);
+        return playerPicker(row.lastElementChild, "Position " + (index + 1), choices, player);
+      });
+    }
+    drawStarters();
+    form.addEventListener("roster-saved", drawStarters);
+    form.onsubmit = (e) => {
       e.preventDefault();
-      const data = new FormData(e.currentTarget);
-      const players = Array.from({ length: 6 }, (_, i) => ({
-        name: data.get("name" + i),
-        number: data.get("number" + i),
-      }));
+      const data = new FormData(form);
+      const players = starters.map(read => read());
       const awayPlayers = Array.from({ length: 6 }, (_, i) => ({ number: data.get("away" + i) }));
       const options = {
         players,
@@ -337,22 +392,31 @@
     }
     dialog(
       "Substitute a player",
-      `<form id="sub-form">${teamField}<label>Player leaving<select name="zone">${options(v.lineup)}</select></label><div class="form-row"><label>New jersey number<input name="number" maxlength="2" pattern="[0-9]{1,2}" inputmode="numeric" required></label><label>New player name<input name="name" maxlength="48"></label></div><p class="error" role="alert"></p><div class="dialog-actions">${cancel}<button class="primary" type="submit">Save substitution</button></div></form>`,
+      `<form id="sub-form">${teamField}<label>Player leaving<select name="zone">${options(v.lineup)}</select></label><div><strong>Player entering</strong><div id="incoming-player"></div></div><p class="error" role="alert"></p><div class="dialog-actions">${cancel}<button class="primary" type="submit">Save substitution</button></div></form>`,
     );
     const form = el("sub-form");
-    form.elements.side?.addEventListener("change", () => {
-      form.elements.zone.innerHTML = options(form.elements.side.value === "home" ? v.lineup : v.awayLineup);
-    });
+    let incoming;
+    function drawSubstitution() {
+      const side = form.elements.side?.value || "home";
+      const lineup = side === "home" ? v.lineup : v.awayLineup;
+      form.elements.zone.innerHTML = options(lineup);
+      const active = new Set(lineup.map(p => Number(p.number)));
+      const bench = teamPlayers(side, true).filter(p => !active.has(Number(p.number)));
+      incoming = playerPicker(el("incoming-player"), "Player entering", bench);
+    }
+    drawSubstitution();
+    form.elements.side?.addEventListener("change", drawSubstitution);
     form.onsubmit = (e) => {
       e.preventDefault();
-      const data = new FormData(e.currentTarget);
+      const data = new FormData(form);
       try {
-        commit(() =>
-          engine.substitute(match, Number(data.get("zone")), {
-            name: data.get("name"),
-            number: data.get("number"),
-          }, data.get("side") || "home"),
-        );
+        const side = data.get("side") || "home";
+        const player = incoming();
+        const lineup = side === "home" ? v.lineup : v.awayLineup;
+        if (lineup.some(p => Number(p.number) === Number(player.number))) {
+          throw Error("Choose a player who is off the court.");
+        }
+        commit(() => engine.substitute(match, Number(data.get("zone")), player, side));
         el("dialog").close();
         announce("Substitution saved.");
       } catch (error) {

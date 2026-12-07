@@ -808,6 +808,25 @@ legend {
   gap: 6px;
   align-items: center;
 }
+.roster-row, .manual-player {
+  display: grid;
+  grid-template-columns: 3.75rem minmax(0, 1fr) auto;
+  gap: 8px;
+  align-items: center;
+  margin-block: 6px;
+}
+.manual-player {
+  grid-template-columns: 3.75rem minmax(0, 1fr);
+}
+.starter-row {
+  display: grid;
+  grid-template-columns: 2rem minmax(0, 1fr);
+  align-items: center;
+  gap: 8px;
+  margin-block: 6px;
+}
+.starter-row .manual-player { margin-block: 0; }
+.roster-row .text-button { padding-inline: 4px; }
 .player-fields span {
   font-size: 0.8rem;
   color: var(--muted);

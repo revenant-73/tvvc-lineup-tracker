@@ -6,6 +6,9 @@ import {
   start,
 } from "./auth.mjs";
 import {
+  getCoachRoster,
+  rosterSave,
+  saveCoachRoster,
   getLineupMatch,
   lineupSave,
   listLineupMatches,
@@ -15,13 +18,13 @@ import {
 
 const json = (body, status = 200) =>
   Response.json(body, { status, headers: privateHeaders });
-async function readSave(req) {
+async function readSave(req, schema = lineupSave, subject = "match") {
   if (
     req.headers.get("content-type")?.split(";")[0].trim() !== "application/json"
   )
     return json({ error: "Expected JSON." }, 415);
   const reader = req.body?.getReader();
-  if (!reader) return json({ error: "Missing match." }, 400);
+  if (!reader) return json({ error: `Missing ${subject}.` }, 400);
   const chunks = [];
   let bytes = 0;
   while (true) {
@@ -30,15 +33,15 @@ async function readSave(req) {
     bytes += value.byteLength;
     if (bytes > 1024 * 1024) {
       await reader.cancel();
-      return json({ error: "Match exceeds the 1 MB limit." }, 413);
+      return json({ error: "Request exceeds the 1 MB limit." }, 413);
     }
     chunks.push(value);
   }
   try {
-    const input = lineupSave.safeParse(
+    const input = schema.safeParse(
       JSON.parse(Buffer.concat(chunks).toString()),
     );
-    return input.success ? input.data : json({ error: "Invalid match." }, 400);
+    return input.success ? input.data : json({ error: `Invalid ${subject}.` }, 400);
   } catch {
     return json({ error: "Invalid JSON." }, 400);
   }
@@ -62,9 +65,20 @@ export async function handle(req, env, connect) {
     if (url.pathname === "/auth/logout" && post) return await logout(req, db);
     const coach = await sessionCoach(req, db);
     if (!coach) return json({ error: "Sign in through the Coaches Hub." }, 401);
+    if (url.pathname === "/api/roster") {
+      if (!post) return json({ coach, ...await getCoachRoster(db, coach) });
+      const input = await readSave(req, rosterSave, "roster");
+      if (input instanceof Response) return input;
+      if (input.coach !== coach) return json({ error: "Sign in with the original coach account." }, 403);
+      const revision = await saveCoachRoster(db, coach, input);
+      return revision ? json({ revision }) : json({
+        error: "Your roster changed on another device. Close and reopen the roster to see those changes.",
+        roster: await getCoachRoster(db, coach),
+      }, 409);
+    }
     if (url.pathname === "/api/matches") {
       if (!post)
-        return json({ coach, matches: await listLineupMatches(db, coach) });
+        return json({ coach, matches: await listLineupMatches(db, coach), roster: await getCoachRoster(db, coach) });
       const input = await readSave(req);
       if (input instanceof Response) return input;
       if (input.coach !== coach)
@@ -83,6 +97,7 @@ export async function handle(req, env, connect) {
       const row = await getLineupMatch(db, coach, id);
       return json({
         coach,
+        roster: await getCoachRoster(db, coach),
         revision: row?.revision ?? 0,
         match: row ? JSON.parse(row.state) : null,
       });

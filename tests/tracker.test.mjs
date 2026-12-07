@@ -13,7 +13,7 @@ test("a Hub launch opens a private session, saves a draft, and protects revision
     batch: db.batch.bind(db),
     close() {},
   });
-  for (const file of ["001_matches.sql", "002_login.sql"])
+  for (const file of ["001_matches.sql", "002_login.sql", "003_coach_rosters.sql"])
     await db.executeMultiple(
       readFileSync(new URL("../db/" + file, import.meta.url), "utf8"),
     );
@@ -125,6 +125,21 @@ test("a Hub launch opens a private session, saves a draft, and protects revision
     match,
   );
   const other = await login("coach-b");
+  const roster = { coach: "coach-a", revision: 0, players: [...players, { number: "07", name: "Bench player" }] };
+  assert.equal((await get("/api/roster")).status, 401);
+  assert.equal((await post("/api/roster", other, roster)).status, 403);
+  assert.equal((await post("/api/roster", cookie, {
+    ...roster, players: [...roster.players, { number: "7", name: "Duplicate jersey" }],
+  })).status, 400);
+  for (let attempt = 0; attempt < 2; attempt++) {
+    assert.deepEqual(await (await post("/api/roster", cookie, roster)).json(), { revision: 1 });
+  }
+  assert.deepEqual((await (await get("/api/matches", cookie)).json()).roster.players, roster.players);
+  assert.deepEqual((await (await get("/api/matches/" + randomUUID(), cookie)).json()).roster.players, roster.players);
+  assert.deepEqual((await (await get("/api/roster", other)).json()).players, []);
+  assert.equal((await post("/api/roster", cookie, { ...roster, players })).status, 409);
+  assert.deepEqual(await (await post("/api/roster", cookie, { ...roster, revision: 1, players })).json(), { revision: 2 });
+  assert.deepEqual((await (await get("/api/matches/" + id, cookie)).json()).match, match);
   assert.equal(
     (await (await get("/api/matches", other)).json()).matches.length,
     0,

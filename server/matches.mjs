@@ -4,6 +4,36 @@ export const matchId = z.uuid();
 const side = z.enum(["home", "away"]);
 const name = z.string().trim().min(1).max(80);
 const player = z.object({ name, number: z.string().regex(/^\d{1,2}$/) });
+export const rosterSave = z.object({
+  coach: z.string(),
+  revision: z.int().nonnegative(),
+  players: z.array(player).max(100).refine(
+    rows => new Set(rows.map(p => Number(p.number))).size === rows.length,
+  ),
+});
+
+export async function getCoachRoster(db, coach) {
+  const { rows } = await db.execute({
+    sql: "SELECT revision, players FROM lineup_coach_rosters WHERE coach_id=?",
+    args: [coach],
+  });
+  return rows.length
+    ? { revision: Number(rows[0].revision), players: JSON.parse(rows[0].players) }
+    : { revision: 0, players: [] };
+}
+
+export async function saveCoachRoster(db, coach, { revision, players }) {
+  const state = JSON.stringify(players);
+  const write = revision === 0
+    ? { sql: "INSERT INTO lineup_coach_rosters VALUES (?,1,?) ON CONFLICT(coach_id) DO NOTHING", args: [coach, state] }
+    : { sql: "UPDATE lineup_coach_rosters SET revision=revision+1, players=? WHERE coach_id=? AND revision=?", args: [state, coach, revision] };
+  const [, current] = await db.batch([
+    write,
+    { sql: "SELECT revision, players FROM lineup_coach_rosters WHERE coach_id=?", args: [coach] },
+  ], "write");
+  const row = current.rows[0];
+  return row?.players === state ? Number(row.revision) : null;
+}
 const lineup = z
   .array(player)
   .length(6)

@@ -10,6 +10,7 @@
     <link rel="apple-touch-icon" href="tvvc-crest.png" />
     <link rel="stylesheet" href="courtline.css" />
     <script defer src="engine.js"></script>
+    <script defer src="roster.js"></script>
     <script defer src="ui.js"></script>
   </head>
   <body>
@@ -34,6 +35,7 @@
           <p>Enter your starting six to track the score, server, and rotations.</p>
           <div class="welcome-actions">
             <button class="primary" data-action="setup">Set up match</button>
+            <button class="standard" data-roster-editor>My roster</button>
             <button class="standard" data-action="sample">Try sample lineup</button>
           </div>
         </div>
@@ -45,6 +47,7 @@
             <p id="match-detail"></p>
           </div>
           <div class="match-actions">
+            <button class="text-button" data-roster-editor>My roster</button>
             <button class="text-button" id="correct-match" data-action="correct"></button>
             <button class="standard" id="setup" data-action="new-match">Start new match</button>
           </div>
@@ -129,6 +132,24 @@
           </button>
         </div>
         <div id="dialog-body"></div>
+      </div>
+    </dialog>
+    <dialog id="roster-dialog" aria-labelledby="roster-title">
+      <div class="dialog-inner">
+        <div class="dialog-head"><h2 id="roster-title">My roster</h2></div>
+        <form id="roster-form">
+          <fieldset id="roster-fields">
+            <p class="helper">Save your team once, then choose starters and substitutes by jersey number and name.</p>
+            <div class="roster-row field-head" aria-hidden="true"><span>Jersey</span><span>Player name</span></div>
+            <div id="roster-rows"></div>
+            <button type="button" class="standard" id="add-player">Add player</button>
+            <p id="roster-error" class="error" role="alert"></p>
+            <div class="dialog-actions">
+              <button type="button" class="standard" id="cancel-roster">Cancel</button>
+              <button type="submit" class="primary" id="save-roster">Save roster</button>
+            </div>
+          </fieldset>
+        </form>
       </div>
     </dialog>
     <noscript>Enable JavaScript to track a match.</noscript>
