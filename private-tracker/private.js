@@ -46,7 +46,11 @@ window.PrivateTracker = (() => {
       when.textContent = row.queued ? "Open to sync" : Number.isNaN(date.valueOf()) ? "Open match" : date.toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
       link.append(teams, when);
       const li = document.createElement("li");
-      li.append(link);
+      const report = document.createElement("a");
+      report.href = matchURL(row.id) + "&report=1";
+      report.textContent = "Report";
+      report.setAttribute("aria-label", "Match report for " + teams.textContent);
+      li.append(link, report);
       list.append(li);
     }
     if (!list.childElementCount) {
@@ -137,6 +141,7 @@ window.PrivateTracker = (() => {
       if (!Number.isSafeInteger(data.revision) || data.revision < 0 || !Object.hasOwn(data, "match")) throw Error();
       let session;
       try {
+        window.FormationDefaults.connect(coach, data.defaults);
         session = open(id, data, signIn);
       } catch {
         showMessage("Match unavailable", "The saved match could not be opened on this device.", "My matches", () => location.assign("/"));

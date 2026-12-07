@@ -10,6 +10,8 @@
     <link rel="apple-touch-icon" href="tvvc-crest.png" />
     <link rel="stylesheet" href="courtline.css" />
     <script defer src="engine.js"></script>
+    <script defer src="formation-defaults.js"></script>
+    <script defer src="report.js"></script>
     <script defer src="roster.js"></script>
     <script defer src="ui.js"></script>
   </head>
@@ -47,6 +49,7 @@
             <p id="match-detail"></p>
           </div>
           <div class="match-actions">
+            <button class="standard" data-action="report">Match report</button>
             <button class="text-button" data-roster-editor>My roster</button>
             <button class="text-button" id="correct-match" data-action="correct"></button>
             <button class="standard" id="setup" data-action="new-match">Start new match</button>

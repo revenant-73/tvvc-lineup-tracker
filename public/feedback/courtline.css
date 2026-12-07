@@ -630,7 +630,7 @@ p {
   --accent: var(--home-dark);
   --wash: var(--teal-wash);
   display: grid;
-  grid-row: span 6;
+  grid-row: span 7; /* Team heading plus the six rally outcomes. */
   grid-template-rows: subgrid;
   min-width: 0;
 }
@@ -719,6 +719,36 @@ p {
   padding: 19px 20px 22px;
   font-size: 0.88rem;
 }
+.report-scope { margin: 14px 0; }
+.practice-focus {
+  padding: 12px 14px;
+  border-left: 3px solid var(--home);
+  background: var(--teal-wash);
+}
+.practice-focus h3, .report-table caption {
+  font: 650 1.1rem var(--display);
+}
+.practice-focus ul { padding-left: 18px; margin: 6px 0 0; }
+.practice-focus li + li { margin-top: 5px; }
+.report-table {
+  width: 100%;
+  border-collapse: collapse;
+  table-layout: fixed;
+  margin: 18px 0 8px;
+  font-size: .86rem;
+  font-variant-numeric: tabular-nums;
+}
+.report-table caption { text-align: left; margin-bottom: 8px; }
+.report-table th, .report-table td {
+  padding: 6px 4px;
+  text-align: right;
+  border-bottom: 1px solid var(--line);
+  overflow-wrap: anywhere;
+}
+.report-table th:first-child { width: 44%; text-align: left; }
+.rotation-report th:first-child { width: 21%; }
+.report-table thead { background: var(--paper); }
+.report-table tbody th { font-weight: 500; }
 .complete-state {
   display: grid;
   justify-items: start;

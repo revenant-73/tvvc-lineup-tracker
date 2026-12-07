@@ -13,7 +13,7 @@ test("a Hub launch opens a private session, saves a draft, and protects revision
     batch: db.batch.bind(db),
     close() {},
   });
-  for (const file of ["001_matches.sql", "002_login.sql", "003_coach_rosters.sql"])
+  for (const file of ["001_matches.sql", "002_login.sql", "003_coach_rosters.sql", "004_formation_defaults.sql"])
     await db.executeMultiple(
       readFileSync(new URL("../db/" + file, import.meta.url), "utf8"),
     );
@@ -125,6 +125,24 @@ test("a Hub launch opens a private session, saves a draft, and protects revision
     match,
   );
   const other = await login("coach-b");
+  const defaultsPath = "/api/formation-defaults";
+  const formations = {};
+  for (let r = 1; r <= 6; r++) {
+    for (const phase of ["serve", "receive"]) {
+      formations[`${r}-${phase}`] = players.map((_, i) => ({ x: i * 10 + r, y: phase === "serve" ? 70 : 20 }));
+    }
+  }
+  const defaults = { coach: "coach-a", revision: 0, formations };
+  assert.equal((await post(defaultsPath, "", defaults)).status, 401);
+  assert.equal((await post(defaultsPath, other, defaults)).status, 403);
+  assert.equal((await post(defaultsPath, cookie, { ...defaults, formations: {} })).status, 400);
+  for (let i = 0; i < 2; i++) assert.deepEqual(await (await post(defaultsPath, cookie, defaults)).json(), { revision: 1 });
+  const changed = { ...formations, "1-serve": formations["1-receive"] };
+  assert.equal((await post(defaultsPath, cookie, { ...defaults, formations: changed })).status, 409);
+  assert.equal((await post(defaultsPath, cookie, { ...defaults, formations: changed, revision: 1 })).status, 200);
+  const freshLogin = await login("coach-a");
+  assert.deepEqual((await (await get("/api/matches/" + randomUUID(), freshLogin)).json()).defaults, { revision: 2, formations: changed });
+  assert.deepEqual((await (await get(defaultsPath, other)).json()).formations, {});
   const roster = { coach: "coach-a", revision: 0, players: [...players, { number: "07", name: "Bench player" }] };
   assert.equal((await get("/api/roster")).status, 401);
   assert.equal((await post("/api/roster", other, roster)).status, 403);

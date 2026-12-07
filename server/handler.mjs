@@ -9,6 +9,9 @@ import {
   getCoachRoster,
   rosterSave,
   saveCoachRoster,
+  defaultsSave,
+  getFormationDefaults,
+  saveFormationDefaults,
   getLineupMatch,
   lineupSave,
   listLineupMatches,
@@ -65,6 +68,14 @@ export async function handle(req, env, connect) {
     if (url.pathname === "/auth/logout" && post) return await logout(req, db);
     const coach = await sessionCoach(req, db);
     if (!coach) return json({ error: "Sign in through the Coaches Hub." }, 401);
+    if (url.pathname === "/api/formation-defaults") {
+      if (!post) return json({ coach, ...await getFormationDefaults(db, coach) });
+      const input = await readSave(req, defaultsSave, "formation defaults");
+      if (input instanceof Response) return input;
+      if (input.coach !== coach) return json({ error: "Sign in with the original coach account." }, 403);
+      const revision = await saveFormationDefaults(db, coach, input);
+      return revision ? json({ revision }) : json({ error: "Your defaults changed in another session. Reload this match before replacing them." }, 409);
+    }
     if (url.pathname === "/api/roster") {
       if (!post) return json({ coach, ...await getCoachRoster(db, coach) });
       const input = await readSave(req, rosterSave, "roster");
@@ -99,6 +110,7 @@ export async function handle(req, env, connect) {
         coach,
         roster: await getCoachRoster(db, coach),
         revision: row?.revision ?? 0,
+        defaults: await getFormationDefaults(db, coach),
         match: row ? JSON.parse(row.state) : null,
       });
     }

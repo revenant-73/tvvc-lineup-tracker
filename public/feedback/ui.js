@@ -29,6 +29,7 @@
     Block: "block",
     Ace: "target",
     "Opponent error": "x",
+    "Unforced error": "x",
     "Service error": "x",
     Other: "more",
   };
@@ -135,6 +136,7 @@
   function outcomeLabel(side, reason) {
     const fault = side === "home" ? "Their" : "Our";
     if (reason === "Opponent error") return fault + " error";
+    if (reason === "Unforced error") return fault + " unforced error";
     if (reason === "Service error") return fault + " serve error";
     return reason === "Other" ? "Other point" : reason;
   }
@@ -233,7 +235,7 @@
           )}</div></div><div class="dialog-actions"><button class="standard" data-action="cancel-edit">Cancel</button><button class="primary" data-action="save-edit">Save formation</button></div></div>`;
     } else {
       el("court-footer").innerHTML =
-        `<span class="court-note">${icon("court")} ${sideName("home")} lineup</span>`;
+        `<span class="court-note">${icon("court")} ${sideName("home")} lineup</span>${saved ? "" : '<button class="text-button" data-action="defaults">Save as my defaults</button>'}`;
     }
     renderMarkers(rotation);
   }
@@ -349,7 +351,7 @@
     }
     drawStarters();
     form.addEventListener("roster-saved", drawStarters);
-    form.onsubmit = (e) => {
+    form.onsubmit = async (e) => {
       e.preventDefault();
       const data = new FormData(form);
       const players = starters.map(read => read());
@@ -359,7 +361,12 @@
         firstServe: data.get("firstServe"),
         awayPlayers: awayPlayers.some((p) => p.number) ? awayPlayers : null,
       };
+      const submit = form.querySelector('[type="submit"]');
+      if (submit.disabled) return;
+      submit.disabled = true;
       try {
+        if (!next && !correcting) options.formations = await window.FormationDefaults.forNewMatch(replacing);
+        if (!el("dialog").open || !form.isConnected) return;
         const updated = next ? engine.nextSet(match, options) : engine.createMatch({
           ...options, home: data.get("home"), away: data.get("away"), bestOf: data.get("bestOf"),
         });
@@ -378,7 +385,9 @@
         el("main").focus();
         announce(next ? "Next set started." : "Match setup saved.");
       } catch (error) {
-        formError(error);
+        if (form.isConnected) form.querySelector(".error").textContent = error.message;
+      } finally {
+        submit.disabled = false;
       }
     };
   }
@@ -437,6 +446,37 @@
         .join(""),
     );
   }
+  function saveDefaults() {
+    const { revision } = window.FormationDefaults.current();
+    const formations = {};
+    for (let r = 1; r <= 6; r++) {
+      for (const phase of ["serve", "receive"]) formations[`${r}-${phase}`] = engine.formation(match, phase, r);
+    }
+    dialog("Save formation defaults", `<form id="defaults-form"><p>Use all six serving and six serve-receive layouts from set ${match.sets.at(-1).number} for future matches. Players follow their starting lineup positions.</p>
+      ${revision ? "<p>This replaces your previously saved defaults.</p>" : ""}
+      <p class="error" role="alert"></p><div class="dialog-actions">${cancel}<button class="primary" type="submit">Save defaults</button></div></form>`);
+    const form = el("defaults-form");
+    form.onsubmit = async event => {
+      event.preventDefault();
+      const button = form.querySelector('[type="submit"]');
+      if (button.disabled) return;
+      button.disabled = true;
+      button.textContent = "Saving…";
+      try {
+        await window.FormationDefaults.save(formations, revision);
+        if (form.isConnected && el("dialog").open) {
+          el("dialog").close();
+          el("court-footer").querySelector('[data-action="defaults"]').textContent = "Defaults saved";
+        }
+        announce("Formation defaults saved for future matches.");
+      } catch (error) {
+        form.querySelector(".error").textContent = error.message;
+      } finally {
+        button.disabled = false;
+        button.textContent = "Save defaults";
+      }
+    };
+  }
   function formError(error) {
     el("dialog-body").querySelector(".error").textContent = error.message;
   }
@@ -454,6 +494,8 @@
     correct: () => engine.undoKind(match) ? editTeamNames() : setup("correct"),
     next: () => setup("next"),
     sub: substitution,
+    defaults: saveDefaults,
+    report: () => showMatchReport(match, dialog, escape),
     log: showLog,
     close: () => el("dialog").close(),
     undo: () => {
@@ -556,6 +598,7 @@
     el("compact-score").hidden = entry.isIntersecting || entry.boundingClientRect.bottom > 0;
   }).observe(el("scoreboard"));
   render();
+  if (session && started && new URL(location.href).searchParams.has("report")) actions.report();
   if (session && !started) {
     const launch = new URL(location.href);
     const sample = launch.searchParams.has("sample");

@@ -4,7 +4,7 @@ const root = new URL("../", import.meta.url);
 const shared = new URL("public/feedback/", root);
 const privateFiles = new URL("private-tracker/", root);
 const output = new URL("dist-tracker/", root);
-const assets = ["ui.js", "engine.js", "roster.js", "courtline.css", "tvvc-crest.png"];
+const assets = ["ui.js", "engine.js", "roster.js", "formation-defaults.js", "report.js", "courtline.css", "tvvc-crest.png"];
 const privateAssets = ["session.js", "private.js", "private.css"];
 const allowed = new Set(["index.html", ...assets, ...privateAssets]);
 await mkdir(output, { recursive: true });

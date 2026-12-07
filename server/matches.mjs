@@ -13,26 +13,38 @@ export const rosterSave = z.object({
 });
 
 export async function getCoachRoster(db, coach) {
+  return readCoachSetting(db, coach, "lineup_coach_rosters", "players", []);
+}
+export async function getFormationDefaults(db, coach) {
+  return readCoachSetting(db, coach, "lineup_formation_defaults", "formations", {});
+}
+async function readCoachSetting(db, coach, table, field, fallback) {
   const { rows } = await db.execute({
-    sql: "SELECT revision, players FROM lineup_coach_rosters WHERE coach_id=?",
+    sql: `SELECT revision, ${field} FROM ${table} WHERE coach_id=?`,
     args: [coach],
   });
   return rows.length
-    ? { revision: Number(rows[0].revision), players: JSON.parse(rows[0].players) }
-    : { revision: 0, players: [] };
+    ? { revision: Number(rows[0].revision), [field]: JSON.parse(rows[0][field]) }
+    : { revision: 0, [field]: fallback };
 }
 
 export async function saveCoachRoster(db, coach, { revision, players }) {
-  const state = JSON.stringify(players);
+  return writeCoachSetting(db, coach, "lineup_coach_rosters", "players", players, revision);
+}
+export async function saveFormationDefaults(db, coach, { revision, formations }) {
+  return writeCoachSetting(db, coach, "lineup_formation_defaults", "formations", formations, revision);
+}
+async function writeCoachSetting(db, coach, table, field, value, revision) {
+  const state = JSON.stringify(value);
   const write = revision === 0
-    ? { sql: "INSERT INTO lineup_coach_rosters VALUES (?,1,?) ON CONFLICT(coach_id) DO NOTHING", args: [coach, state] }
-    : { sql: "UPDATE lineup_coach_rosters SET revision=revision+1, players=? WHERE coach_id=? AND revision=?", args: [state, coach, revision] };
+    ? { sql: `INSERT INTO ${table}(coach_id, revision, ${field}) VALUES (?,1,?) ON CONFLICT(coach_id) DO NOTHING`, args: [coach, state] }
+    : { sql: `UPDATE ${table} SET revision=revision+1, ${field}=? WHERE coach_id=? AND revision=?`, args: [state, coach, revision] };
   const [, current] = await db.batch([
     write,
-    { sql: "SELECT revision, players FROM lineup_coach_rosters WHERE coach_id=?", args: [coach] },
+    { sql: `SELECT revision, ${field} FROM ${table} WHERE coach_id=?`, args: [coach] },
   ], "write");
   const row = current.rows[0];
-  return row?.players === state ? Number(row.revision) : null;
+  return row?.[field] === state ? Number(row.revision) : null;
 }
 const lineup = z
   .array(player)
@@ -47,6 +59,7 @@ const rally = z.object({
     "Block",
     "Ace",
     "Service error",
+    "Unforced error",
     "Opponent error",
     "Other",
   ]),
@@ -56,6 +69,14 @@ const rally = z.object({
   rotation: zone,
 });
 const coordinate = z.number().min(0).max(100);
+const formations = z.record(
+  z.string().regex(/^[1-6]-(serve|receive)$/),
+  z.array(z.object({ x: coordinate, y: coordinate })).length(6),
+);
+export const defaultsSave = z.object({
+  coach: z.string(), revision: points,
+  formations: formations.refine(value => Object.keys(value).length === 12),
+});
 const set = z
   .object({
     number: z.int().min(1).max(5),
@@ -79,10 +100,7 @@ const set = z
         points: z.array(z.object({ x: coordinate, y: coordinate })).length(6),
       })
       .optional(),
-    formations: z.record(
-      z.string().regex(/^[1-6]-(serve|receive)$/),
-      z.array(z.object({ x: coordinate, y: coordinate })).length(6),
-    ),
+    formations,
   })
   .refine((s) =>
     s.substitutions.every(

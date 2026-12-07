@@ -26,6 +26,7 @@
   border-radius: 8px;
 }
 .private-history li + li { border-top: 1px solid var(--line); }
+.private-history li { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; }
 .private-history a {
   display: flex;
   align-items: baseline;

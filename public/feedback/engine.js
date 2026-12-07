@@ -54,10 +54,12 @@ const Courtline = (() => {
     return { ...match, home, away };
   }
 
-  function createMatch({ home = "TVVC", away = "Opponent", bestOf = 3, players = starters, firstServe = "home", awayPlayers = null } = {}) {
+  function createMatch({ home = "TVVC", away = "Opponent", bestOf = 3, players = starters, firstServe = "home", awayPlayers = null, formations = {} } = {}) {
     bestOf = Number(bestOf);
     check(bestOf === 3 || bestOf === 5, "Choose best of three or best of five.");
-    return renameTeams({ version: 1, bestOf, sets: [makeSet(1, players, firstServe, awayPlayers)] }, home, away);
+    const set = makeSet(1, players, firstServe, awayPlayers);
+    set.formations = structuredClone(formations);
+    return renameTeams({ version: 1, bestOf, sets: [set] }, home, away);
   }
 
   function target(match, set) {
@@ -127,7 +129,7 @@ const Courtline = (() => {
   function reasons(match, winner) {
     const set = match.sets.at(-1);
     const serving = set.rallies.at(-1)?.winner ?? set.firstServe;
-    return ["Kill", "Block", team(winner) === serving ? "Ace" : "Service error", "Opponent error", "Other"];
+    return ["Kill", "Block", team(winner) === serving ? "Ace" : "Service error", "Unforced error", "Opponent error", "Other"];
   }
 
   function record(match, winner, reason) {
