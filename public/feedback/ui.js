@@ -173,14 +173,14 @@
     return { ...updated, sets: [...updated.sets.slice(0, -1), set] };
   }
 
-  function renderMarkers() {
+  function renderMarkers(rotation) {
     const v = engine.view(match);
     const draft = editing ? match.sets.at(-1).formationDraft : null;
-    const points = draft?.points || engine.formation(match, mode);
-    const lineup = draft ? engine.lineupAtRotation(match, draft.rotation) : v.lineup;
+    const points = draft?.points || engine.formation(match, mode, rotation);
+    const lineup = engine.lineupAtRotation(match, rotation);
     el("markers").innerHTML = lineup
       .map((p, i) => {
-        const active = i === 0 && v.serving === "home" && !v.setWinner && (!draft || draft.rotation === v.rotation);
+        const active = i === 0 && v.serving === "home" && !v.setWinner && rotation === v.rotation;
         return `<div class="marker${active ? " server" : ""}${draft && i === draft.zone ? " selected" : ""}" style="left:${points[i].x}%;top:${points[i].y}%" role="img" aria-label="Position ${i + 1}, number ${escape(p.number)}, ${escape(p.name)}${active ? ", serving" : ""}"><span class="shirt">${escape(p.number)}<span class="zone-key">P${i + 1}</span>${active ? icon("ball") : ""}</span><span class="marker-name" title="${escape(p.name)}">${escape(p.name)}</span></div>`;
       })
       .join("");
@@ -188,11 +188,21 @@
 
   function renderCourt() {
     const v = engine.view(match);
-    const saved = match.sets.at(-1).formationDraft;
+    const set = match.sets.at(-1);
+    const saved = set.formationDraft;
     const draft = editing ? saved : null;
-    el("rotation").textContent = `Rotation ${draft?.rotation || v.rotation}`;
-    el("court-title").lastChild.textContent = draft ? "Formation edit" : "Live court";
-    el("substitute").disabled = Boolean(v.setWinner);
+    const pregame = set.rallies.length === 0;
+    const picker = el("preview-rotation");
+    const planning = pregame && mode !== "rotation";
+    const rotation = draft?.rotation ?? (planning ? Number(picker.value) : v.rotation);
+    picker.value = String(rotation);
+    picker.disabled = Boolean(saved);
+    el("formation-planner").hidden = !pregame || Boolean(saved);
+    el("plan-formations").hidden = planning;
+    el("preview-label").hidden = !planning;
+    el("rotation").textContent = `Rotation ${rotation}`;
+    el("court-title").lastChild.textContent = draft ? "Formation edit" : planning ? "Formation preview" : "Live court";
+    el("substitute").disabled = Boolean(v.setWinner) || rotation !== v.rotation;
     el("draft-notice").hidden = !saved;
     if (saved) {
       const description = `Rotation ${saved.rotation} · ${modeNames[saved.mode]}`;
@@ -225,7 +235,7 @@
       el("court-footer").innerHTML =
         `<span class="court-note">${icon("court")} ${sideName("home")} lineup</span>`;
     }
-    renderMarkers();
+    renderMarkers(rotation);
   }
 
   function dialog(title, body) {
@@ -387,8 +397,14 @@
       commit(() => engine.undo(match));
       announce(kind === "set" ? "Returned to the previous set." : `${kind === "point" ? "Point" : "Substitution"} undone.`);
     },
+    plan: () => {
+      mode = match.sets.at(-1).firstServe === "home" ? "serve" : "receive";
+      renderCourt();
+      el("preview-rotation").focus();
+    },
     edit: () => {
-      store(setDraft(match, { rotation: engine.view(match).rotation, mode, points: engine.formation(match, mode), zone: 0 }));
+      const rotation = Number(el("preview-rotation").value);
+      store(setDraft(match, { rotation, mode, points: engine.formation(match, mode, rotation), zone: 0 }));
       editing = true;
       renderCourt();
       el("edit-player").focus();
@@ -407,7 +423,7 @@
       const draft = match.sets.at(-1).formationDraft;
       commit(() => setDraft(engine.saveFormation(match, draft.mode, draft.points, draft.rotation), null));
       focusCourtControls();
-      announce("Formation saved.");
+      announce(`Rotation ${draft.rotation} · ${modeNames[draft.mode]} saved.`);
     },
   };
   function focusCourtControls() {
@@ -442,6 +458,7 @@
     }
   });
   document.addEventListener("change", (e) => {
+    if (e.target.id === "preview-rotation") renderCourt();
     if (e.target.id === "edit-player") {
       changeDraft({ zone: Number(e.target.value) });
     }
@@ -450,7 +467,7 @@
     const draft = match.sets.at(-1).formationDraft;
     try {
       store(setDraft(match, { ...draft, ...changes }));
-      renderMarkers();
+      renderMarkers(draft.rotation);
     } catch (error) {
       dialog("Match update", `<p class="dialog-copy">${escape(error.message)}</p>`);
     }
