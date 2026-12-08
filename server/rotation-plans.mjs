@@ -41,7 +41,7 @@ function collection(row) {
   if (!draft) return { plans: [], activeId: null };
   if (Array.isArray(draft.plans)) return draft;
   return {
-    plans: [{ id: "00000000-0000-4000-8000-000000000001", title: "Original 6–2", plan: { ...draft, system: "6-2" } }],
+    plans: [{ id: "00000000-0000-4000-8000-000000000001", title: "Original 6-2", plan: { ...draft, system: "6-2" } }],
     activeId: row.published ? "00000000-0000-4000-8000-000000000001" : null,
   };
 }
@@ -63,7 +63,10 @@ export async function rotationPlan(req, db, env, coach, readSave, json) {
   const revision = Number(row?.revision ?? 0);
   const stored = collection(row);
   if (req.method === "GET") {
-    const roster = (await coachTeams(db, coach)).find(item => item.team === team)?.players ?? [];
+    const { rows: rosterRows } = await db.execute({
+      sql: "SELECT players FROM lineup_team_rosters WHERE team=?", args: [team],
+    });
+    const roster = rosterRows.length ? JSON.parse(rosterRows[0].players) : [];
     return json({ revision, ...stored, roster, published: Boolean(row?.published) });
   }
   const input = await readSave(req, saveShape, "plan. Check required roles and use each player once");

@@ -88,6 +88,14 @@ test("a Hub launch opens a private session, saves a draft, and protects revision
   assert.equal(initial.revision, 1);
   assert.deepEqual(initial.plans[0].plan, { ...plan, system: "6-2" });
   assert.equal(initial.activeId, initial.plans[0].id);
+  const teamRoster = [{ name: "Roster selection", number: "" }];
+  await db.execute({
+    sql: "INSERT INTO lineup_team_rosters(team,name,players) VALUES (?,?,?)",
+    args: ["15-black", "15 Black", JSON.stringify(teamRoster)],
+  });
+  assert.deepEqual((await (await get(path, cookie)).json()).roster, teamRoster);
+  assert.deepEqual((await (await get("/api/roster", cookie)).json()).teams, []);
+  assert.equal((await get(path, await login("unassigned-coach"))).status, 403);
   assert.equal((await post(path, cookie, { revision: 0, plan, publish: true })).status, 409);
   const draft = { ...plan, dsFor: "outside2", system: "5-1" };
   const otherId = randomUUID();
