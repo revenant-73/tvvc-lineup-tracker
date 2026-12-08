@@ -4,15 +4,24 @@
   const team = new URLSearchParams(location.search).get("team") || "15-black";
   if (!/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(team)) return;
   const endpoint = "/api/rotation-plans/" + team;
-  document.getElementById("team-title").textContent = "Edit " + team.replaceAll("-", " ").toUpperCase() + " lineup";
+  const teamName = team.replaceAll("-", " ").toUpperCase();
+  document.title = "TVVC " + teamName + " · Rotation editor";
+  document.getElementById("team-title").textContent = "Edit " + teamName + " lineup";
+  document.getElementById("preview-team").textContent = "TVVC / " + teamName;
   if (team !== "15-black") document.getElementById("player-link").href = "https://revenant-73.github.io/tvvc-team-rotations/team/?id=" + team;
   const form = document.getElementById("editor");
   const status = document.getElementById("editor-status");
   const roles = ["Setter 1", "Outside 1", "Middle 1", "Right Side 1", "Outside 2", "Middle 2", "Setter 2", "Libero", "DS", "Extra outside"];
   const fields = [];
+  const courtSelections = [];
   let revision;
   let settings, activeId, selected, plans, picker, title, system, savedSignature;
   const zone4 = document.createElement("span");
+  function labeled(text, control) {
+    const label = document.createElement("label");
+    label.append(text, control);
+    return label;
+  }
   function refreshList() {
     picker.replaceChildren(...plans.map(item => new Option(
       item.title + " (" + item.plan.system + ")" + (item.id === activeId ? " - published" : ""), item.id
@@ -54,6 +63,9 @@
   }
   const preview = { names: {}, dsFor: "outside1" };
   function update() {
+    courtSelections.forEach((summary, index) => {
+      summary.textContent = fields[index].selectedOptions[0]?.textContent ?? "Choose player";
+    });
     preview.names = Object.fromEntries(roles.map((role, index) => {
       const fullName = fields[index].value.trim();
       const first = fullName.split(" ")[0];
@@ -63,7 +75,8 @@
     preview.dsFor = settings.value;
     preview.system = system.value;
     if (system.value === "4-2") preview.names["Setter 2"] = preview.names["Right Side 1"];
-    zone4.textContent = "Zone 4 - " + (system.value === "4-2" ? "Setter 2" : "Right Side 1");
+    zone4.textContent = system.value === "4-2" ? "Setter 2" : "Right Side 1";
+    fields[3].setAttribute("aria-label", "Position 4 – " + zone4.textContent);
     fields[6].parentElement.hidden = system.value !== "6-2";
     fields[6].required = system.value === "6-2";
     fields[8].required = settings.value !== "none";
@@ -73,7 +86,6 @@
   try {
     const state = await request(endpoint);
     revision = state.revision;
-    form.style.cssText = "display:grid;grid-template-columns:repeat(auto-fit,minmax(155px,1fr));gap:12px";
     plans = state.plans;
     activeId = state.activeId;
     picker = document.createElement("select");
@@ -104,23 +116,51 @@
       refreshList();
       status.textContent = "New draft ready to edit.";
     };
-    form.append(picker, duplicate, title, system);
+    const toolbar = document.createElement("div");
+    toolbar.className = "plan-toolbar";
+    toolbar.append(labeled("Saved plans", picker), labeled("Plan name", title), labeled("System", system), duplicate);
+    const lineup = document.createElement("div");
+    lineup.className = "editor-lineup";
+    const starters = document.createElement("fieldset");
+    starters.className = "starter-group";
+    starters.innerHTML = '<legend>Starting six</legend><div class="court-net" aria-hidden="true">Net</div>';
+    const court = document.createElement("div");
+    court.className = "starter-court";
+    starters.append(court);
+    const reserves = document.createElement("fieldset");
+    reserves.className = "lineup-reserves";
+    reserves.innerHTML = '<legend>Substitutions</legend>';
+    lineup.append(starters, reserves);
+    form.append(toolbar, lineup);
     roles.forEach((role, index) => {
       const label = document.createElement("label");
-      label.textContent = index < 6 ? "Zone " + (index + 1) + " · " + role : role;
-      if (index === 3) label.replaceChildren(zone4);
+      if (index < 6) {
+        const position = document.createElement("span");
+        position.className = "position-id";
+        position.textContent = "P" + (index + 1);
+        label.append(position);
+      }
+      label.append(index === 3 ? zone4 : role);
       const input = document.createElement(state.roster?.length ? "select" : "input");
       if (input.tagName === "SELECT") {
         input.add(new Option("Choose player", ""));
         for (const player of state.roster) input.add(new Option(player.name, player.name));
       }
-      input.style.width = "100%";
+      if (index < 6) input.setAttribute("aria-label", "Position " + (index + 1) + " – " + role);
       input.required = index < 8;
       input.maxLength = 36;
+      if (index < 6 && input.tagName === "SELECT") {
+        const summary = document.createElement("span");
+        summary.className = "court-selection";
+        summary.setAttribute("aria-hidden", "true");
+        label.append(summary);
+        courtSelections[index] = summary;
+      }
       label.append(input);
-      form.append(label);
+      if (index >= 6) reserves.append(label);
       fields.push(input);
     });
+    for (const index of [3, 2, 1, 4, 5, 0]) court.append(fields[index].parentElement);
     const dsLabel = document.createElement("label");
     dsLabel.textContent = "DS plays back row for ";
     settings = document.createElement("select");
@@ -128,14 +168,17 @@
       settings.add(new Option(label, value));
     }
     dsLabel.append(settings);
-    form.append(dsLabel);
+    reserves.append(dsLabel);
     const save = document.createElement("button");
     save.textContent = "Save private plan";
     save.type = "submit";
     const publish = document.createElement("button");
     publish.textContent = "Publish player view";
     publish.type = "submit";
-    form.append(save, publish);
+    const actions = document.createElement("div");
+    actions.className = "editor-actions";
+    actions.append(save, publish);
+    form.append(actions);
     form.oninput = update;
     form.onsubmit = async event => {
       event.preventDefault();
@@ -187,7 +230,10 @@
         status.textContent = error.message;
       }
     };
-    form.prepend(select, load);
+    const importMatch = document.createElement("div");
+    importMatch.className = "match-import";
+    importMatch.append(labeled("Saved Tracker match", select), load);
+    toolbar.after(importMatch);
   } catch (error) {
     status.textContent = error.message;
   }
