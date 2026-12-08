@@ -27,7 +27,7 @@ window.TeamRoster = (() => {
         if (response.status === 409) accountRoster = data.roster;
         throw Error(data.error || "Could not save the roster. Try again.");
       }
-      accountRoster = { revision: data.revision, players };
+      accountRoster = { ...accountRoster, revision: data.revision, players };
     } else {
       if (current().revision !== revision) throw Error("Your roster changed in another tab. Close and reopen the roster.");
       localStorage.setItem(localKey, JSON.stringify({ revision: revision + 1, players }));
@@ -83,22 +83,23 @@ window.TeamRoster = (() => {
     event.preventDefault();
     if (editRevision === null || el("roster-fields").disabled) return;
     const players = [];
-    const numbers = new Set();
+    const keys = new Set();
     try {
       for (const row of el("roster-rows").children) {
         const [jersey, playerName] = row.children;
         const number = jersey.value.trim();
         const name = playerName.value.trim();
         if (!number && !name) continue;
-        if (!number || !name) {
-          (number ? playerName : jersey).focus();
-          throw Error("Enter both a jersey number and a name for each player.");
+        if (!name) {
+          playerName.focus();
+          throw Error("Enter a player name.");
         }
-        if (numbers.has(Number(number))) {
+        const key = window.Courtline.playerKey({ name, number });
+        if (keys.has(key)) {
           jersey.focus();
-          throw Error("Jersey #" + number + " appears twice. Give each player a different number.");
+          throw Error("This player or jersey number appears twice.");
         }
-        numbers.add(Number(number));
+        keys.add(key);
         players.push({ number, name });
       }
       el("roster-fields").disabled = true;
@@ -114,6 +115,7 @@ window.TeamRoster = (() => {
   };
   return {
     connect(identity, roster) { coach = identity; accountRoster = roster; },
+    teams() { return current()?.teams ?? []; },
     players() {
       try { return current()?.players ?? []; } catch { return []; }
     },

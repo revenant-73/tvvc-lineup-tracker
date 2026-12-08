@@ -3,17 +3,25 @@ import { z } from "zod";
 export const matchId = z.uuid();
 const side = z.enum(["home", "away"]);
 const name = z.string().trim().min(1).max(80);
-const player = z.object({ name, number: z.string().regex(/^\d{1,2}$/) });
+const player = z.object({ name, number: z.string().regex(/^(?:\d{1,2})?$/) });
+const playerKey = player => player.number ? "#" + Number(player.number) : player.name.toLowerCase();
+export async function coachTeams(db, coach) {
+  const { rows } = await db.execute({
+    sql: "SELECT r.team, r.name, r.players FROM lineup_team_rosters r JOIN lineup_team_coaches c ON r.team=c.team WHERE c.coach_id=? ORDER BY r.name",
+    args: [coach],
+  });
+  return rows.map(row => ({ team: row.team, name: row.name, players: JSON.parse(row.players) }));
+}
 export const rosterSave = z.object({
   coach: z.string(),
   revision: z.int().nonnegative(),
   players: z.array(player).max(100).refine(
-    rows => new Set(rows.map(p => Number(p.number))).size === rows.length,
+    rows => new Set(rows.map(p => playerKey(p))).size === rows.length,
   ),
 });
 
 export async function getCoachRoster(db, coach) {
-  return readCoachSetting(db, coach, "lineup_coach_rosters", "players", []);
+  return { ...await readCoachSetting(db, coach, "lineup_coach_rosters", "players", []), teams: await coachTeams(db, coach) };
 }
 export async function getFormationDefaults(db, coach) {
   return readCoachSetting(db, coach, "lineup_formation_defaults", "formations", {});
@@ -49,7 +57,7 @@ async function writeCoachSetting(db, coach, table, field, value, revision) {
 const lineup = z
   .array(player)
   .length(6)
-  .refine((rows) => new Set(rows.map((p) => Number(p.number))).size === 6);
+  .refine((rows) => new Set(rows.map((p) => playerKey(p))).size === 6);
 const zone = z.int().min(1).max(6);
 const points = z.int().nonnegative();
 const rally = z.object({

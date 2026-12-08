@@ -13,7 +13,7 @@ test("a Hub launch opens a private session, saves a draft, and protects revision
     batch: db.batch.bind(db),
     close() {},
   });
-  for (const file of ["001_matches.sql", "002_login.sql", "003_coach_rosters.sql", "004_formation_defaults.sql", "005_rotation_plans.sql"])
+  for (const file of ["001_matches.sql", "002_login.sql", "003_coach_rosters.sql", "004_formation_defaults.sql", "005_rotation_plans.sql", "006_team_rosters.sql"])
     await db.executeMultiple(
       readFileSync(new URL("../db/" + file, import.meta.url), "utf8"),
     );
@@ -84,15 +84,28 @@ test("a Hub launch opens a private session, saves a draft, and protects revision
   assert.equal((await get(path, await login("other-coach"))).status, 403);
   assert.equal((await get(path + "/published")).status, 404);
   assert.equal((await post(path, cookie, { revision: 0, plan, publish: true })).status, 200);
-  assert.deepEqual(await (await get(path, cookie)).json(), { revision: 1, plan, published: true });
+  const initial = await (await get(path, cookie)).json();
+  assert.equal(initial.revision, 1);
+  assert.deepEqual(initial.plans[0].plan, { ...plan, system: "6-2" });
+  assert.equal(initial.activeId, initial.plans[0].id);
   assert.equal((await post(path, cookie, { revision: 0, plan, publish: true })).status, 409);
-  const draft = { ...plan, dsFor: "outside2" };
-  assert.equal((await post(path, cookie, { revision: 1, plan: draft, publish: false })).status, 200);
-  assert.deepEqual(await (await get(path + "/published")).json(), { version: 1, dsFor: "outside1" });
-  assert.equal((await post(path, cookie, { revision: 2, plan: draft, publish: true })).status, 200);
-  assert.deepEqual(await (await get(path + "/published")).json(), { version: 1, dsFor: "outside2" });
+  const draft = { ...plan, dsFor: "outside2", system: "5-1" };
+  const otherId = randomUUID();
+  assert.equal((await post(path, cookie, { revision: 1, id: otherId, plan: draft, publish: false })).status, 200);
+  assert.deepEqual(await (await get(path + "/published")).json(), { version: 1, system: "6-2", dsFor: "outside1" });
+  assert.equal((await post(path, cookie, { revision: 2, id: otherId, plan: draft, publish: true })).status, 200);
+  assert.deepEqual(await (await get(path + "/published")).json(), { version: 1, system: "5-1", dsFor: "outside2" });
+  const final = await (await get(path, cookie)).json();
+  assert.equal(final.plans.length, 2);
+  assert.equal(final.activeId, otherId);
+  await db.execute({ sql: "INSERT INTO lineup_team_rosters(team,name,players) VALUES (?,?,?)", args: [
+    "test-team", "Test Team", JSON.stringify([{ name: "Named player", number: "" }]),
+  ] });
+  await db.execute("INSERT INTO lineup_team_coaches(team,coach_id) VALUES ('test-team','coach-a')");
+  assert.deepEqual((await (await get("/api/roster", cookie)).json()).teams[0].players, [{ name: "Named player", number: "" }]);
+  assert.deepEqual((await (await get("/api/roster", await login("different-coach"))).json()).teams, []);
   const players = Array.from({ length: 6 }, (_, i) => ({
-    number: "" + (i + 1),
+    number: i < 2 ? "" : "" + (i + 1),
     name: "Player " + (i + 1),
   }));
   const formationDraft = {

@@ -38,6 +38,9 @@
       /[&<>"']/g,
       (ch) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[ch],
     );
+  const playerDisplay = player => player.number
+    ? `#${escape(player.number)} ${escape(player.name)}`
+    : escape(player.name);
   const svg = (key) => `<svg viewBox="0 0 24 24" aria-hidden="true">${paths[key]}</svg>`;
   const icon = (key) => `<span class="icon">${svg(key)}</span>`;
   const sideName = (side) => escape(match[side]);
@@ -104,7 +107,7 @@
     }
     const player = v.serving === "home" ? v.lineup[0] : v.awayLineup?.[0];
     const server = player
-      ? player.name === `Jersey ${player.number}`
+      ? !player.number ? escape(player.name) : player.name === `Jersey ${player.number}`
         ? `#${escape(player.number)}`
         : `#${escape(player.number)} ${escape(player.name)}`
       : sideName(v.serving);
@@ -124,7 +127,7 @@
     const rows = engine.activity(set).slice(-3).reverse();
     if (rows.length) {
       const last = rows[0];
-      const label = last.type === "point" ? `${escape(outcomeLabel(last.winner, last.reason))} · ${sideName(last.winner)}` : `#${escape(last.incoming.number)} in, #${escape(last.outgoing.number)} out · ${sideName(last.side)}`;
+      const label = last.type === "point" ? `${escape(outcomeLabel(last.winner, last.reason))} · ${sideName(last.winner)}` : `${playerDisplay(last.incoming)} in, ${playerDisplay(last.outgoing)} out · ${sideName(last.side)}`;
       el("compact-score").insertAdjacentHTML("beforeend", `<div class="compact-last"><b>Last</b><span>${label}</span></div>`);
     }
     el("recent").innerHTML = rows.length
@@ -152,7 +155,7 @@
 
   function activityRows(rows, fullSet = null) {
     function jersey(player) {
-      return player.name === `Jersey ${player.number}` ? `#${escape(player.number)}` : `#${escape(player.number)} ${escape(player.name)}`;
+      return !player.number ? escape(player.name) : player.name === `Jersey ${player.number}` ? `#${escape(player.number)}` : `#${escape(player.number)} ${escape(player.name)}`;
     }
     return `<ol class="recent-list">${rows.map((r) => {
       const sub = r.type === "substitution";
@@ -183,7 +186,7 @@
     el("markers").innerHTML = lineup
       .map((p, i) => {
         const active = i === 0 && v.serving === "home" && !v.setWinner && rotation === v.rotation;
-        return `<div class="marker${active ? " server" : ""}${draft && i === draft.zone ? " selected" : ""}" style="left:${points[i].x}%;top:${points[i].y}%" role="img" aria-label="Position ${i + 1}, number ${escape(p.number)}, ${escape(p.name)}${active ? ", serving" : ""}"><span class="shirt">${escape(p.number)}<span class="zone-key">P${i + 1}</span>${active ? icon("ball") : ""}</span><span class="marker-name" title="${escape(p.name)}">${escape(p.name)}</span></div>`;
+        return `<div class="marker${active ? " server" : ""}${draft && i === draft.zone ? " selected" : ""}" style="left:${points[i].x}%;top:${points[i].y}%" role="img" aria-label="Position ${i + 1}, number ${escape(p.number)}, ${escape(p.name)}${active ? ", serving" : ""}"><span class="shirt">${escape(p.number || p.name.split(" ").map(part => part[0]).slice(0,2).join(""))}<span class="zone-key">P${i + 1}</span>${active ? icon("ball") : ""}</span><span class="marker-name" title="${escape(p.name)}">${escape(p.name)}</span></div>`;
       })
       .join("");
   }
@@ -223,7 +226,7 @@
     if (draft) {
       const lineup = engine.lineupAtRotation(match, draft.rotation);
       el("court-footer").innerHTML =
-        `<div class="editor-tools"><p class="helper">Choose a player, then tap the court or use the arrows to move them.</p><div class="editor-toolbar"><label>Player<select id="edit-player">${lineup.map((p, i) => `<option value="${i}" ${i === draft.zone ? "selected" : ""}>P${i + 1} · #${escape(p.number)} ${escape(p.name)}</option>`).join("")}</select></label><div class="arrow-tools">${[
+        `<div class="editor-tools"><p class="helper">Choose a player, then tap the court or use the arrows to move them.</p><div class="editor-toolbar"><label>Player<select id="edit-player">${lineup.map((p, i) => `<option value="${i}" ${i === draft.zone ? "selected" : ""}>P${i + 1} · ${playerDisplay(p)}</option>`).join("")}</select></label><div class="arrow-tools">${[
           ["left", "←"],
           ["up", "↑"],
           ["down", "↓"],
@@ -266,20 +269,28 @@
     };
   }
 
-  function teamPlayers(side, includeMatch) {
+  function teamPlayers(side, includeMatch, home = match.home) {
     const players = new Map();
-    function add(player) { players.set(Number(player.number), player); }
-    if (side === "home") window.TeamRoster.players().forEach(add);
+    function add(player) { players.set(engine.playerKey(player), player); }
+    if (side === "home") {
+      const roster = window.TeamRoster.teams().find(team => team.name === home);
+      const personal = window.TeamRoster.players();
+      if (roster) roster.players.forEach(player => {
+        const custom = personal.find(p => p.name.trim().toLowerCase() === player.name.trim().toLowerCase());
+        add(custom ?? player);
+      });
+      else personal.forEach(add);
+    }
     if (includeMatch) {
       for (const set of match.sets) {
         (side === "home" ? set.players : set.awayPlayers || []).forEach(add);
         set.substitutions.filter(sub => (sub.side ?? "home") === side).forEach(sub => add(sub.player));
       }
     }
-    return Array.from(players.values()).sort((a, b) => Number(a.number) - Number(b.number));
+    return Array.from(players.values()).sort((a, b) => a.name.localeCompare(b.name));
   }
 
-  function playerPicker(container, label, choices, initial = {}) {
+  function playerPicker(container, label, choices, initial = {}, rosterOnly = false) {
     container.replaceChildren();
     const manual = document.createElement("div");
     manual.className = "manual-player";
@@ -290,26 +301,26 @@
     number.value = initial.number || "";
     name.value = initial.name || "";
     const select = document.createElement("select");
-    if (choices.length) {
+    if (choices.length || rosterOnly) {
       select.setAttribute("aria-label", label);
       select.required = true;
       select.add(new Option("Choose a player", ""));
-      for (const player of choices) select.add(new Option(`#${player.number} · ${player.name}`, player.number));
-      select.add(new Option("Enter another player…", "manual"));
+      for (const player of choices) select.add(new Option(player.number ? `#${player.number} · ${player.name}` : player.name, engine.playerKey(player)));
+      if (!rosterOnly || (initial.name && !choices.some(p => p.name === initial.name))) select.add(new Option("Enter another player…", "manual"));
       const selected = choices.find(p => p.number === initial.number && p.name === initial.name);
-      select.value = selected?.number ?? (initial.number || initial.name ? "manual" : "");
+      select.value = selected ? engine.playerKey(selected) : (initial.number || initial.name ? "manual" : "");
       container.append(select);
     }
     function update() {
-      manual.hidden = choices.length > 0 && select.value !== "manual";
+      manual.hidden = (choices.length > 0 || rosterOnly) && select.value !== "manual";
       number.disabled = name.disabled = manual.hidden;
-      number.required = !manual.hidden;
+      number.required = false;
     }
     select.onchange = update;
     update();
     container.append(manual);
     return () => manual.hidden
-      ? choices.find(p => p.number === select.value) || {}
+      ? choices.find(p => engine.playerKey(p) === select.value) || {}
       : { number: number.value, name: name.value };
   }
 
@@ -336,9 +347,24 @@
     );
     const form = el("setup-form");
     let starters = [];
-    function drawStarters() {
-      const previous = starters.length ? starters.map(read => read()) : players;
-      const choices = teamPlayers("home", (next || correcting) && !match.sample);
+    const available = window.TeamRoster.teams();
+    const homeField = form.elements.home;
+    if (homeField && available.length && !correcting) {
+      const select = document.createElement("select");
+      select.setAttribute("aria-label", "Club team");
+      for (const team of available) select.add(new Option(team.name, team.name));
+      const selected = available.find(team => team.name === homeField.value) ?? available[0];
+      select.value = homeField.value = selected.name;
+      homeField.readOnly = true;
+      homeField.parentElement.after(select);
+      select.onchange = () => {
+        homeField.value = select.value;
+        drawStarters(true);
+      };
+    }
+    function drawStarters(clear = false) {
+      const previous = clear === true ? Array.from({ length: 6 }, () => ({})) : starters.length ? starters.map(read => read()) : players;
+      const choices = teamPlayers("home", (next || correcting) && !match.sample, homeField?.value ?? match.home);
       const fields = el("starting-six");
       fields.replaceChildren();
       starters = previous.map((player, index) => {
@@ -346,7 +372,7 @@
         row.className = "starter-row";
         row.innerHTML = `<strong>P${index + 1}</strong><div></div>`;
         fields.append(row);
-        return playerPicker(row.lastElementChild, "Position " + (index + 1), choices, player);
+        return playerPicker(row.lastElementChild, "Position " + (index + 1), choices, player, available.some(team => team.name === (homeField?.value ?? match.home)));
       });
     }
     drawStarters();
@@ -397,7 +423,7 @@
       ? `<label>Team<select name="side"><option value="home">${sideName("home")}</option><option value="away">${sideName("away")}</option></select></label>`
       : "";
     function options(lineup) {
-      return lineup.map((p, i) => `<option value="${i + 1}">P${i + 1} · #${escape(p.number)} ${escape(p.name)}</option>`).join("");
+      return lineup.map((p, i) => `<option value="${i + 1}">P${i + 1} · ${playerDisplay(p)}</option>`).join("");
     }
     dialog(
       "Substitute a player",
@@ -409,9 +435,9 @@
       const side = form.elements.side?.value || "home";
       const lineup = side === "home" ? v.lineup : v.awayLineup;
       form.elements.zone.innerHTML = options(lineup);
-      const active = new Set(lineup.map(p => Number(p.number)));
-      const bench = teamPlayers(side, true).filter(p => !active.has(Number(p.number)));
-      incoming = playerPicker(el("incoming-player"), "Player entering", bench);
+      const active = new Set(lineup.map(engine.playerKey));
+      const bench = teamPlayers(side, true).filter(p => !active.has(engine.playerKey(p)));
+      incoming = playerPicker(el("incoming-player"), "Player entering", bench, {}, side === "home" && window.TeamRoster.teams().some(team => team.name === match.home));
     }
     drawSubstitution();
     form.elements.side?.addEventListener("change", drawSubstitution);
@@ -422,7 +448,7 @@
         const side = data.get("side") || "home";
         const player = incoming();
         const lineup = side === "home" ? v.lineup : v.awayLineup;
-        if (lineup.some(p => Number(p.number) === Number(player.number))) {
+        if (lineup.some(p => engine.playerKey(p) === engine.playerKey(player))) {
           throw Error("Choose a player who is off the court.");
         }
         commit(() => engine.substitute(match, Number(data.get("zone")), player, side));

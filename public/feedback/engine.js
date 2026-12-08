@@ -27,15 +27,17 @@ const Courtline = (() => {
     return side === "home" ? "away" : "home";
   }
 
+  const playerKey = player => player.number ? "#" + Number(player.number) : String(player.name || "").trim().toLowerCase();
   function roster(players) {
     check(Array.isArray(players) && players.length === 6, "Enter six players in serving order.");
     const cleaned = players.map(player => {
       const number = String(player?.number ?? "").trim();
-      check(/^\d{1,2}$/.test(number), "Enter a one- or two-digit jersey number for each player.");
-      const name = String(player?.name ?? "").trim() || `Jersey ${number}`;
+      check(!number || /^\d{1,2}$/.test(number), "Enter a one- or two-digit jersey number when available.");
+      const name = String(player?.name ?? "").trim() || (number ? `Jersey ${number}` : "");
+      check(name, "Choose a player or enter a name.");
       return { number, name };
     });
-    check(new Set(cleaned.map(p => Number(p.number))).size === 6, "Each player on court needs a different jersey number.");
+    check(new Set(cleaned.map(playerKey)).size === 6, "Each player on court must be different.");
     return cleaned;
   }
 
@@ -257,7 +259,7 @@ const Courtline = (() => {
 
   return {
     createMatch, renameTeams, view, record, reasons, activity, undoKind, undo, substitute,
-    nextSet, lineupAtRotation, formation, saveFormation, load, hasSavedMatch, persist
+    playerKey, nextSet, lineupAtRotation, formation, saveFormation, load, hasSavedMatch, persist
   };
 })();
 

@@ -131,11 +131,11 @@ window.PrivateTracker = (() => {
       if (!isMatch) {
         if (!Array.isArray(data.matches)) throw Error();
         history(data.matches);
-        if (data.rotationEditor) {
+        for (const team of data.rotationTeams ?? []) {
           const editor = document.createElement("a");
           editor.className = "standard";
-          editor.href = "/rotation-editor.html";
-          editor.textContent = "Edit 15 Black rotation plan";
+          editor.href = "/rotation-editor.html?team=" + encodeURIComponent(team);
+          editor.textContent = "Edit " + team.replaceAll("-", " ") + " rotation plans";
           home.querySelector(".match-actions").prepend(editor);
         }
         // Recheck the signed-in identity before showing a backgrounded match list.
