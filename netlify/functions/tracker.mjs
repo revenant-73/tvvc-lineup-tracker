@@ -7,6 +7,8 @@ export const config = {
     "/auth/logout",
     "/api/matches",
     "/api/roster",
+    "/api/rotation-plans/15-black",
+    "/api/rotation-plans/15-black/published",
     "/api/formation-defaults",
     "/api/matches/:id",
   ],

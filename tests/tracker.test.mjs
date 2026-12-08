@@ -13,7 +13,7 @@ test("a Hub launch opens a private session, saves a draft, and protects revision
     batch: db.batch.bind(db),
     close() {},
   });
-  for (const file of ["001_matches.sql", "002_login.sql", "003_coach_rosters.sql", "004_formation_defaults.sql"])
+  for (const file of ["001_matches.sql", "002_login.sql", "003_coach_rosters.sql", "004_formation_defaults.sql", "005_rotation_plans.sql"])
     await db.executeMultiple(
       readFileSync(new URL("../db/" + file, import.meta.url), "utf8"),
     );
@@ -21,6 +21,7 @@ test("a Hub launch opens a private session, saves a draft, and protects revision
   const env = {
     TRACKER_ORIGIN: "https://tracker.test",
     HUB_ORIGIN: "https://hub.test",
+    ROTATION_15_BLACK_EDITORS: "coach-a",
     LINEUP_VERIFY_KEY: publicKey
       .export({ format: "der", type: "spki" })
       .toString("base64"),
@@ -74,6 +75,22 @@ test("a Hub launch opens a private session, saves a draft, and protects revision
   }
   assert.equal((await get("/api/matches")).status, 401);
   const cookie = await login("coach-a");
+  const path = "/api/rotation-plans/15-black";
+  const plan = {
+    starters: ["A", "B", "C", "D", "E", "F"],
+    setterSub: "G", libero: "H", ds: "I", outside: "J", dsFor: "outside1",
+  };
+  assert.equal((await get(path)).status, 401);
+  assert.equal((await get(path, await login("other-coach"))).status, 403);
+  assert.equal((await get(path + "/published")).status, 404);
+  assert.equal((await post(path, cookie, { revision: 0, plan, publish: true })).status, 200);
+  assert.deepEqual(await (await get(path, cookie)).json(), { revision: 1, plan, published: true });
+  assert.equal((await post(path, cookie, { revision: 0, plan, publish: true })).status, 409);
+  const draft = { ...plan, dsFor: "outside2" };
+  assert.equal((await post(path, cookie, { revision: 1, plan: draft, publish: false })).status, 200);
+  assert.deepEqual(await (await get(path + "/published")).json(), { version: 1, dsFor: "outside1" });
+  assert.equal((await post(path, cookie, { revision: 2, plan: draft, publish: true })).status, 200);
+  assert.deepEqual(await (await get(path + "/published")).json(), { version: 1, dsFor: "outside2" });
   const players = Array.from({ length: 6 }, (_, i) => ({
     number: "" + (i + 1),
     name: "Player " + (i + 1),

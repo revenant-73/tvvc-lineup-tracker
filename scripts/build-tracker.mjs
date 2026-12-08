@@ -5,7 +5,7 @@ const shared = new URL("public/feedback/", root);
 const privateFiles = new URL("private-tracker/", root);
 const output = new URL("dist-tracker/", root);
 const assets = ["ui.js", "engine.js", "roster.js", "formation-defaults.js", "report.js", "courtline.css", "tvvc-crest.png"];
-const privateAssets = ["session.js", "private.js", "private.css"];
+const privateAssets = ["session.js", "private.js", "private.css", "rotation-editor.html", "rotation-editor.js", "rotation-viewer.js"];
 const allowed = new Set(["index.html", ...assets, ...privateAssets]);
 await mkdir(output, { recursive: true });
 for (const name of await readdir(output)) {

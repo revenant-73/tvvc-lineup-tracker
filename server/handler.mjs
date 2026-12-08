@@ -19,6 +19,8 @@ import {
   saveLineupMatch,
 } from "./matches.mjs";
 
+import { isEditor, rotationPlan } from "./rotation-plans.mjs";
+
 const json = (body, status = 200) =>
   Response.json(body, { status, headers: privateHeaders });
 async function readSave(req, schema = lineupSave, subject = "match") {
@@ -66,8 +68,12 @@ export async function handle(req, env, connect) {
     if (url.pathname === "/auth/finish" && !post)
       return await finish(req, db, env);
     if (url.pathname === "/auth/logout" && post) return await logout(req, db);
+    if (url.pathname === "/api/rotation-plans/15-black/published")
+      return await rotationPlan(req, db, env, null, readSave, json);
     const coach = await sessionCoach(req, db);
     if (!coach) return json({ error: "Sign in through the Coaches Hub." }, 401);
+    if (url.pathname === "/api/rotation-plans/15-black")
+      return await rotationPlan(req, db, env, coach, readSave, json);
     if (url.pathname === "/api/formation-defaults") {
       if (!post) return json({ coach, ...await getFormationDefaults(db, coach) });
       const input = await readSave(req, defaultsSave, "formation defaults");
@@ -89,7 +95,7 @@ export async function handle(req, env, connect) {
     }
     if (url.pathname === "/api/matches") {
       if (!post)
-        return json({ coach, matches: await listLineupMatches(db, coach), roster: await getCoachRoster(db, coach) });
+        return json({ coach, rotationEditor: isEditor(env, coach), matches: await listLineupMatches(db, coach), roster: await getCoachRoster(db, coach) });
       const input = await readSave(req);
       if (input instanceof Response) return input;
       if (input.coach !== coach)

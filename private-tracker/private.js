@@ -131,6 +131,13 @@ window.PrivateTracker = (() => {
       if (!isMatch) {
         if (!Array.isArray(data.matches)) throw Error();
         history(data.matches);
+        if (data.rotationEditor) {
+          const editor = document.createElement("a");
+          editor.className = "standard";
+          editor.href = "/rotation-editor.html";
+          editor.textContent = "Edit 15 Black rotation plan";
+          home.querySelector(".match-actions").prepend(editor);
+        }
         // Recheck the signed-in identity before showing a backgrounded match list.
         document.addEventListener("visibilitychange", () => {
           if (document.hidden) home.hidden = true;
