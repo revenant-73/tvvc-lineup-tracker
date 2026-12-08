@@ -14,6 +14,7 @@
   const roles = ["Setter 1", "Outside 1", "Middle 1", "Right Side 1", "Outside 2", "Middle 2", "Setter 2", "Libero", "DS", "Extra outside"];
   const fields = [];
   const courtSelections = [];
+  let rosterNames = [];
   let revision;
   let settings, activeId, selected, plans, picker, title, system, savedSignature;
   const zone4 = document.createElement("span");
@@ -48,11 +49,31 @@
   };
   function assign(field, name = "") {
     if (field.tagName === "SELECT" && name) {
-      const exact = [...field.options].find(option => option.value.toLowerCase() === name.toLowerCase());
-      const aliases = [...field.options].filter(option => option.value.toLowerCase().startsWith(name.toLowerCase() + " "));
-      name = exact?.value ?? (aliases.length === 1 ? aliases[0].value : "");
+      const normalized = name.toLowerCase();
+      const exact = rosterNames.find(player => player.toLowerCase() === normalized);
+      const aliases = rosterNames.filter(player => player.toLowerCase().startsWith(normalized + " "));
+      name = exact ?? (aliases.length === 1 ? aliases[0] : "");
+      if (name && !Array.from(field.options).some(option => option.value === name)) {
+        field.add(new Option(name, name));
+      }
     }
     field.value = name;
+  }
+  function filterPlayerChoices() {
+    const selected = fields.map(field => field.value);
+    const assigned = new Set(selected.filter((name, index) =>
+      name && (index !== 6 || system.value === "6-2")));
+    fields.forEach((field, index) => {
+      if (field.tagName !== "SELECT") return;
+      const own = selected[index];
+      const available = rosterNames.filter(name => name === own || !assigned.has(name));
+      if (field.options.length !== available.length + 1 ||
+          available.some((name, i) => field.options[i + 1]?.value !== name)) {
+        field.replaceChildren(new Option("Choose player", ""),
+          ...available.map(name => new Option(name, name)));
+        field.value = own;
+      }
+    });
   }
   function current() {
     const names = fields.map(field => field.value.trim());
@@ -63,6 +84,11 @@
   }
   const preview = { names: {}, dsFor: "outside1" };
   function update() {
+    if (system.value === "6-2" && fields[6].parentElement.hidden &&
+        fields[6].value && fields.some((field, index) => index !== 6 && field.value === fields[6].value)) {
+      fields[6].value = "";
+    }
+    filterPlayerChoices();
     courtSelections.forEach((summary, index) => {
       summary.textContent = fields[index].selectedOptions[0]?.textContent ?? "Choose player";
     });
@@ -86,6 +112,7 @@
   try {
     const state = await request(endpoint);
     revision = state.revision;
+    rosterNames = (state.roster ?? []).map(player => player.name);
     plans = state.plans;
     activeId = state.activeId;
     picker = document.createElement("select");
@@ -141,10 +168,10 @@
         label.append(position);
       }
       label.append(index === 3 ? zone4 : role);
-      const input = document.createElement(state.roster?.length ? "select" : "input");
+      const input = document.createElement(rosterNames.length ? "select" : "input");
       if (input.tagName === "SELECT") {
         input.add(new Option("Choose player", ""));
-        for (const player of state.roster) input.add(new Option(player.name, player.name));
+        for (const name of rosterNames) input.add(new Option(name, name));
       }
       if (index < 6) input.setAttribute("aria-label", "Position " + (index + 1) + " – " + role);
       input.required = index < 8;
