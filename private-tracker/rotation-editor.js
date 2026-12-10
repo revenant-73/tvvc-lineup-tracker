@@ -1,3 +1,4 @@
+import { plannedCourt, rotationSlots } from "./rotation-lineup.mjs";
 "use strict";
 
 (async () => {
@@ -8,16 +9,30 @@
   document.title = "TVVC " + teamName + " · Rotation editor";
   document.getElementById("team-title").textContent = "Edit " + teamName + " lineup";
   document.getElementById("preview-team").textContent = "TVVC / " + teamName;
-  if (team !== "15-black") document.getElementById("player-link").href = "https://revenant-73.github.io/tvvc-team-rotations/team/?id=" + team;
+  document.getElementById("player-link").href = "?team=" + team + "&view=players";
+  if (new URLSearchParams(location.search).get("view") === "players") {
+    document.getElementById("coach-tools").hidden = true;
+    document.getElementById("player-resources").hidden = false;
+    const status = document.getElementById("publication-status");
+    try {
+      const response = await fetch(endpoint + "/published", { cache: "no-store" });
+      if (!response.ok) throw Error("This team’s player view is unavailable.");
+      window.publishedRotation = await response.json();
+      await import("/rotation-viewer.js");
+      document.getElementById("preview").hidden = false;
+    } catch (error) {
+      status.textContent = error.message;
+    }
+    return;
+  }
   const form = document.getElementById("editor");
   const status = document.getElementById("editor-status");
-  const roles = ["Setter 1", "Outside 1", "Middle 1", "Right Side 1", "Outside 2", "Middle 2", "Setter 2", "Libero", "DS", "Extra outside"];
+  const zones = [1, 2, 3, 4, 5, 6];
   const fields = [];
   const courtSelections = [];
   let rosterNames = [];
   let revision;
-  let settings, activeId, selected, plans, picker, title, system, savedSignature;
-  const zone4 = document.createElement("span");
+  let activeId, selected, plans, picker, title, system, savedSignature, liberoList, subList, note;
   function labeled(text, control) {
     const label = document.createElement("label");
     label.append(text, control);
@@ -34,9 +49,13 @@
     selected = item.id;
     title.value = item.title;
     system.value = item.plan.system;
-    settings.value = item.plan.dsFor;
-    [...item.plan.starters, item.plan.setterSub, item.plan.libero, item.plan.ds, item.plan.outside]
-      .forEach((name, index) => assign(fields[index], name));
+    const plan = item.plan.version === 2 ? item.plan : migrate(item.plan);
+    plan.starters.forEach((name, index) => assign(fields[index], name));
+    note.value = plan.note ?? "";
+    liberoList.replaceChildren();
+    subList.replaceChildren();
+    plan.liberos.forEach(addLibero);
+    plan.substitutions.forEach(addSubstitution);
     refreshList();
     update();
     savedSignature = JSON.stringify([title.value, current()]);
@@ -52,62 +71,159 @@
       const normalized = name.toLowerCase();
       const exact = rosterNames.find(player => player.toLowerCase() === normalized);
       const aliases = rosterNames.filter(player => player.toLowerCase().startsWith(normalized + " "));
-      name = exact ?? (aliases.length === 1 ? aliases[0] : "");
+      name = exact ?? (aliases.length === 1 ? aliases[0] : name);
       if (name && !Array.from(field.options).some(option => option.value === name)) {
         field.add(new Option(name, name));
       }
     }
     field.value = name;
   }
-  function filterPlayerChoices() {
-    const selected = fields.map(field => field.value);
-    const assigned = new Set(selected.filter((name, index) =>
-      name && (index !== 6 || system.value === "6-2")));
-    fields.forEach((field, index) => {
-      if (field.tagName !== "SELECT") return;
-      const own = selected[index];
-      const available = rosterNames.filter(name => name === own || !assigned.has(name));
-      if (field.options.length !== available.length + 1 ||
-          available.some((name, i) => field.options[i + 1]?.value !== name)) {
-        field.replaceChildren(new Option("Choose player", ""),
-          ...available.map(name => new Option(name, name)));
-        field.value = own;
+  function migrate(plan) {
+    const { starters, system, setterSub, libero, ds, dsFor, outside } = plan;
+    const substitutions = [];
+    if (system === "6-2" && setterSub) {
+      substitutions.push({ rotation: 4, incoming: setterSub, outgoing: starters[3] });
+    }
+    if (ds && dsFor !== "none") {
+      const slot = dsFor === "outside1" ? 1 : 4;
+      let previous = starters[slot];
+      for (const rotation of zones) {
+        const zone = (slot - rotation + 7) % 6;
+        const incoming = [0, 4, 5].includes(zone) ? ds : starters[slot];
+        if (incoming !== previous) {
+          substitutions.push({ rotation, incoming, outgoing: previous });
+          previous = incoming;
+        }
       }
-    });
-  }
-  function current() {
-    const names = fields.map(field => field.value.trim());
+    }
     return {
-      starters: names.slice(0, 6),
-      setterSub: system.value === "6-2" ? names[6] : undefined, libero: names[7], ds: names[8] || undefined, outside: names[9] || undefined, dsFor: settings.value, system: system.value,
+      version: 2, system, starters, substitutions,
+      liberos: libero ? [{ player: libero, replaces: [starters[2], starters[5]], servesFor: starters[5] }] : [],
+      note: outside ? "Set 2 option. " + outside + " can replace either starting outside." : "",
     };
   }
-  const preview = { names: {}, dsFor: "outside1" };
-  function update() {
-    if (system.value === "6-2" && fields[6].parentElement.hidden &&
-        fields[6].value && fields.some((field, index) => index !== 6 && field.value === fields[6].value)) {
-      fields[6].value = "";
+  function playerField(name, value, required = true) {
+    const field = document.createElement(rosterNames.length ? "select" : "input");
+    field.name = name;
+    field.required = required;
+    field.maxLength = 36;
+    if (field.tagName === "SELECT") {
+      field.add(new Option(required ? "Choose player" : "Does not serve", ""));
+      rosterNames.forEach(player => field.add(new Option(player, player)));
     }
-    filterPlayerChoices();
+    assign(field, value);
+    return field;
+  }
+  function addRow(list, legend) {
+    const row = document.createElement("fieldset");
+    const heading = document.createElement("legend");
+    heading.textContent = legend;
+    const remove = document.createElement("button");
+    remove.type = "button";
+    remove.textContent = "Remove";
+    remove.setAttribute("aria-label", "Remove " + legend.toLowerCase());
+    remove.onclick = () => {
+      row.remove();
+      update();
+      list.previousElementSibling.focus();
+    };
+    row.append(heading, remove);
+    list.append(row);
+    return row;
+  }
+  function addLibero(entry = {}) {
+    const row = addRow(liberoList, "Libero");
+    const player = playerField("libero", entry.player);
+    const targets = document.createElement("div");
+    targets.className = "libero-targets";
+    targets.dataset.initial = JSON.stringify((entry.replaces ?? []).map(name => {
+      const field = playerField("target", name);
+      return field.value;
+    }));
+    const servers = document.createElement("select");
+    servers.name = "servesFor";
+    servers.dataset.initial = playerField("target", entry.servesFor).value;
+    const targetLabel = document.createElement("strong");
+    targetLabel.textContent = "Replaces in the back row";
+    row.append(labeled("Player", player), targetLabel, targets, labeled("Serves for", servers));
+    return player;
+  }
+  function addSubstitution(entry = {}) {
+    const row = addRow(subList, "Substitution");
+    const rotation = document.createElement("select");
+    rotation.name = "rotation";
+    zones.forEach(zone => rotation.add(new Option("Rotation " + zone, zone)));
+    rotation.value = entry.rotation ?? 1;
+    const incoming = playerField("incoming", entry.incoming);
+    row.append(labeled("Rotation", rotation), labeled("Player entering", incoming),
+      labeled("Player leaving", playerField("outgoing", entry.outgoing)));
+    return incoming;
+  }
+  function fieldValue(row, name) {
+    return row.querySelector('[name="' + name + '"]').value.trim();
+  }
+  function current() {
+    return {
+      version: 2, system: system.value, starters: fields.map(field => field.value.trim()),
+      liberos: Array.from(liberoList.children, row => ({
+        player: fieldValue(row, "libero"),
+        replaces: Array.from(row.querySelectorAll("input:checked"), input => input.value),
+        servesFor: fieldValue(row, "servesFor") || undefined,
+      })),
+      substitutions: Array.from(subList.children, row => ({
+        rotation: Number(fieldValue(row, "rotation")),
+        incoming: fieldValue(row, "incoming"), outgoing: fieldValue(row, "outgoing"),
+      })),
+      note: note.value.trim(),
+    };
+  }
+  const preview = {};
+  function update() {
+    const draft = current();
+    const targets = [...new Set([...draft.starters, ...draft.substitutions.map(sub => sub.incoming)].filter(Boolean))];
+    Array.from(liberoList.children).forEach((row, index) => {
+      const container = row.querySelector(".libero-targets");
+      const servers = row.querySelector("select[name=servesFor]");
+      const selected = JSON.parse(container.dataset.initial ?? "null") ?? draft.liberos[index].replaces;
+      const serving = servers.dataset.initial ?? servers.value;
+      const choices = [...new Set([...targets, ...selected])];
+      if (JSON.stringify(choices) !== container.dataset.choices || container.dataset.initial !== undefined) {
+        container.replaceChildren(...choices.map(name => {
+          const input = document.createElement("input");
+          input.type = "checkbox";
+          input.value = name;
+          input.checked = selected.includes(name);
+          return labeled(name, input);
+        }));
+        container.dataset.choices = JSON.stringify(choices);
+      }
+      if (JSON.stringify(selected) !== servers.dataset.choices || servers.dataset.initial !== undefined) {
+        servers.replaceChildren(new Option("Does not serve", ""), ...selected.map(name => new Option(name, name)));
+        servers.value = selected.includes(serving) ? serving : "";
+        servers.dataset.choices = JSON.stringify(selected);
+      }
+      delete container.dataset.initial;
+      delete servers.dataset.initial;
+    });
+    liberoList.previousElementSibling.disabled = liberoList.children.length >= 2;
     courtSelections.forEach((summary, index) => {
       summary.textContent = fields[index].selectedOptions[0]?.textContent ?? "Choose player";
     });
-    preview.names = Object.fromEntries(roles.map((role, index) => {
-      const fullName = fields[index].value.trim();
-      const first = fullName.split(" ")[0];
-      const repeated = fields.some((field, i) => i !== index && field.value.startsWith(first + " "));
-      return [role, fullName ? repeated ? fullName : first : role];
-    }));
-    preview.dsFor = settings.value;
-    preview.system = system.value;
-    if (system.value === "4-2") preview.names["Setter 2"] = preview.names["Right Side 1"];
-    zone4.textContent = system.value === "4-2" ? "Setter 2" : "Right Side 1";
-    fields[3].setAttribute("aria-label", "Position 4 – " + zone4.textContent);
-    fields[6].parentElement.hidden = system.value !== "6-2";
-    fields[6].required = system.value === "6-2";
-    fields[8].required = settings.value !== "none";
+    const plan = current();
+    plan.starters = plan.starters.map((name, index) => name || "P" + (index + 1));
+    const completeSubs = plan.substitutions.filter(sub => sub.incoming && sub.outgoing);
+    let slots;
+    let message = "";
+    try {
+      slots = rotationSlots({ ...plan, substitutions: completeSubs });
+    } catch (error) {
+      slots = rotationSlots({ ...plan, substitutions: [] });
+      message = error.message + " Preview shows the starting six and libero assignments.";
+    }
+    preview.system = plan.system;
+    preview.court = (rotation, mode) => plannedCourt(plan, slots, rotation, mode === "serve");
+    preview.note = message || plan.note;
     window.refreshRotationPreview?.();
-    document.getElementById("extra").textContent = "Set 2 option. " + preview.names["Extra outside"] + " can replace either starting outside.";
   }
   try {
     const state = await request(endpoint);
@@ -156,46 +272,41 @@
     starters.append(court);
     const reserves = document.createElement("fieldset");
     reserves.className = "lineup-reserves";
-    reserves.innerHTML = '<legend>Substitutions</legend>';
+    reserves.innerHTML = '<legend>Libero assignments</legend><p>Choose who each libero replaces in the back row. If both are eligible in the same rotation, the first available back-row spot in serving order takes priority.</p>';
+    const addLiberoButton = document.createElement("button");
+    addLiberoButton.type = "button";
+    addLiberoButton.textContent = "Add libero";
+    addLiberoButton.onclick = () => { const field = addLibero(); update(); field.focus(); };
+    liberoList = document.createElement("div");
+    reserves.append(addLiberoButton, liberoList);
     lineup.append(starters, reserves);
     form.append(toolbar, lineup);
-    roles.forEach((role, index) => {
-      const label = document.createElement("label");
-      if (index < 6) {
-        const position = document.createElement("span");
-        position.className = "position-id";
-        position.textContent = "P" + (index + 1);
-        label.append(position);
-      }
-      label.append(index === 3 ? zone4 : role);
-      const input = document.createElement(rosterNames.length ? "select" : "input");
+    zones.forEach(zone => {
+      const input = playerField("starter");
+      input.setAttribute("aria-label", "Starting position " + zone);
+      const label = labeled("P" + zone, input);
       if (input.tagName === "SELECT") {
-        input.add(new Option("Choose player", ""));
-        for (const name of rosterNames) input.add(new Option(name, name));
-      }
-      if (index < 6) input.setAttribute("aria-label", "Position " + (index + 1) + " – " + role);
-      input.required = index < 8;
-      input.maxLength = 36;
-      if (index < 6 && input.tagName === "SELECT") {
         const summary = document.createElement("span");
         summary.className = "court-selection";
         summary.setAttribute("aria-hidden", "true");
-        label.append(summary);
-        courtSelections[index] = summary;
+        label.insertBefore(summary, input);
+        courtSelections[zone - 1] = summary;
       }
-      label.append(input);
-      if (index >= 6) reserves.append(label);
       fields.push(input);
     });
     for (const index of [3, 2, 1, 4, 5, 0]) court.append(fields[index].parentElement);
-    const dsLabel = document.createElement("label");
-    dsLabel.textContent = "DS plays back row for ";
-    settings = document.createElement("select");
-    for (const [value, label] of [["outside1", "Outside 1"], ["outside2", "Outside 2"], ["none", "No DS substitution"]]) {
-      settings.add(new Option(label, value));
-    }
-    dsLabel.append(settings);
-    reserves.append(dsLabel);
+    const plannedSubs = document.createElement("fieldset");
+    plannedSubs.className = "planned-subs";
+    plannedSubs.innerHTML = '<legend>Planned substitutions</legend><p>Choose when a player enters and who leaves. Add a return substitution when a player comes back in. Moves in the same rotation are applied in the order shown.</p>';
+    const addSubButton = document.createElement("button");
+    addSubButton.type = "button";
+    addSubButton.textContent = "Add substitution";
+    addSubButton.onclick = () => { const field = addSubstitution(); update(); field.focus(); };
+    subList = document.createElement("div");
+    plannedSubs.append(addSubButton, subList);
+    note = document.createElement("input");
+    note.maxLength = 160;
+    form.append(plannedSubs, labeled("Private plan note", note));
     const save = document.createElement("button");
     save.textContent = "Save private plan";
     save.type = "submit";
@@ -231,7 +342,7 @@
     };
     window.rotationPreview = preview;
     open(plans.find(plan => plan.id === activeId) ?? plans[0] ?? {
-      id: crypto.randomUUID(), title: "Season lineup", plan: { system: "6-2", starters: Array(6).fill(""), dsFor: "none" },
+      id: crypto.randomUUID(), title: "Season lineup", plan: { version: 2, system: "6-2", starters: Array(6).fill(""), liberos: [], substitutions: [] },
     });
     await import("/rotation-viewer.js");
     document.getElementById("preview").hidden = false;
@@ -252,7 +363,7 @@
         const { match } = await request("/api/matches/" + encodeURIComponent(select.value));
         match.sets.at(-1).players.forEach((player, index) => { assign(fields[index], player.name.slice(0, 36)); });
         update();
-        status.textContent = "Loaded into zones 1–6. Check the role assignments before saving.";
+        status.textContent = "Loaded into zones 1–6. Check the substitution assignments before saving.";
       } catch (error) {
         status.textContent = error.message;
       }

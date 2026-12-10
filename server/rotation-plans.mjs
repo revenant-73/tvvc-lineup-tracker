@@ -1,11 +1,13 @@
 import { z } from "zod";
+import { plannedCourt, rotationSlots } from "../private-tracker/rotation-lineup.mjs";
 import { coachTeams } from "./matches.mjs";
 
 const label = z.string().trim().min(1).max(36);
 const systems = z.enum(["5-1", "4-2", "6-2"]);
 const dsOptions = z.enum(["outside1", "outside2", "none"]);
 const slug = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
-const planShape = z.object({
+const legacyShape = z.object({
+  version: z.undefined().optional(),
   starters: z.array(label).length(6),
   setterSub: label.optional(), libero: label, ds: label.optional(), outside: label.optional(),
   dsFor: dsOptions,
@@ -18,8 +20,61 @@ const planShape = z.object({
     plan.dsFor === "none" ? undefined : plan.ds].filter(Boolean);
   return new Set(names.map(name => name.toLowerCase())).size === names.length;
 });
+const flexibleShape = z.object({
+  version: z.literal(2),
+  system: systems,
+  starters: z.array(label).length(6),
+  liberos: z.array(z.object({
+    player: label,
+    replaces: z.array(label).min(1),
+    servesFor: label.optional(),
+  })).max(2),
+  substitutions: z.array(z.object({
+    incoming: label, outgoing: label, rotation: z.int().min(1).max(6),
+  })),
+  note: z.string().trim().max(160).optional(),
+});
+
+function validatePlan(plan) {
+  const starters = [...plan.starters, ...plan.liberos.map(entry => entry.player)];
+  if (new Set(starters.map(name => name.toLowerCase())).size !== starters.length) {
+    throw Error("Choose different players for the starting six and libero assignments.");
+  }
+  const liberoNames = new Set(plan.liberos.map(entry => entry.player.toLowerCase()));
+  for (const sub of plan.substitutions) {
+    if (liberoNames.has(sub.incoming.toLowerCase()) || liberoNames.has(sub.outgoing.toLowerCase())) {
+      throw Error("Use libero assignments for libero replacements.");
+    }
+  }
+  const slots = rotationSlots(plan);
+  const assigned = plan.liberos.flatMap(entry => entry.replaces);
+  if (new Set(assigned).size !== assigned.length || plan.liberos.some(entry =>
+    entry.replaces.some(name => !slots.some(lineup => lineup.includes(name))) ||
+    (entry.servesFor && !entry.replaces.includes(entry.servesFor)))) {
+    throw Error("Assign each libero different on-court players and choose a valid serving assignment.");
+  }
+  return slots;
+}
+
+function publicPlan(plan, slots) {
+  if (plan.version !== 2) return { version: 1, system: plan.system, dsFor: plan.dsFor };
+  const reserves = [...new Set(plan.substitutions.map(sub => sub.incoming))]
+    .filter(player => !plan.starters.includes(player));
+  const labels = plan.starters.map((_, index) => "P" + (index + 1));
+  return {
+    version: 2, system: plan.system,
+    courts: slots.map((_, rotation) => Object.fromEntries(["serve", "receive"].map(mode => [
+      mode, plannedCourt(plan, slots, rotation, mode === "serve").map(({ player, libero }) => ({
+        libero,
+        label: libero ? "Libero " + (plan.liberos.findIndex(entry => entry.player === player) + 1)
+          : labels[plan.starters.indexOf(player)] ?? "Sub " + (reserves.indexOf(player) + 1),
+      })),
+    ]))),
+  };
+}
+
 const saveShape = z.object({
-  revision: z.int().nonnegative(), plan: planShape, publish: z.boolean(),
+  revision: z.int().nonnegative(), plan: z.union([flexibleShape, legacyShape]), publish: z.boolean(),
   id: z.uuid().optional(), title: label.optional(),
 });
 
@@ -69,16 +124,21 @@ export async function rotationPlan(req, db, env, coach, readSave, json) {
     const roster = rosterRows.length ? JSON.parse(rosterRows[0].players) : [];
     return json({ revision, ...stored, roster, published: Boolean(row?.published) });
   }
-  const input = await readSave(req, saveShape, "plan. Check required roles and use each player once");
+  const input = await readSave(req, saveShape, "plan. Check player selections and rotation numbers");
   if (input instanceof Response) return input;
   if (input.revision !== revision) return json({ error: "Another coach saved a plan. Reload before editing again." }, 409);
+  let slots;
+  if (input.plan.version === 2) {
+    try { slots = validatePlan(input.plan); }
+    catch (error) { return json({ error: error.message }, 400); }
+  }
   const id = input.id ?? stored.plans[0]?.id ?? crypto.randomUUID();
   const existing = stored.plans.find(plan => plan.id === id);
   if (!existing && stored.plans.length >= 30) return json({ error: "This team has reached its 30-plan limit." }, 400);
   const item = { id, title: input.title ?? existing?.title ?? "Lineup plan", plan: input.plan };
   const plans = existing ? stored.plans.map(plan => plan.id === id ? item : plan) : [...stored.plans, item];
   const draft = JSON.stringify({ plans, activeId: input.publish ? id : stored.activeId });
-  const snapshot = input.publish ? JSON.stringify({ version: 1, system: item.plan.system, dsFor: item.plan.dsFor }) : null;
+  const snapshot = input.publish ? JSON.stringify(publicPlan(item.plan, slots)) : null;
   const result = await db.execute(revision === 0
     ? { sql: "INSERT INTO lineup_rotation_plans(team,revision,draft,published) VALUES (?,1,?,?) ON CONFLICT(team) DO NOTHING", args: [team,draft,snapshot] }
     : { sql: "UPDATE lineup_rotation_plans SET revision=revision+1,draft=?,published=COALESCE(?,published) WHERE team=? AND revision=?", args: [draft,snapshot,team,revision] });

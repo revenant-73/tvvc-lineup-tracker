@@ -25,14 +25,12 @@
 .starter-court select{position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer}
 .court-selection{display:flex;gap:4px;align-items:center;justify-content:space-between;font-size:clamp(.76rem,2.6vw,1rem);font-weight:800;color:#124640;overflow-wrap:anywhere}
 .court-selection::after{content:"";flex:none;width:.42em;height:.42em;border:solid currentColor;border-width:0 2px 2px 0;transform:rotate(45deg)}
-.position-id{font-weight:800;color:#124640}
-.lineup-reserves{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
 .editor-actions{display:flex;gap:8px;flex-wrap:wrap}
 .editor-actions [type=submit]:last-child{background:#56ddd1;color:#101419;border-color:#56ddd1}
-@media (min-width:740px){.editor-lineup{grid-template-columns:minmax(0,1fr) minmax(0,.44fr)}.lineup-reserves{grid-template-columns:minmax(0,1fr)}.plan-toolbar{grid-template-columns:repeat(4,minmax(0,1fr))}.starter-court{padding:14px;gap:14px}.starter-court label{padding:9px}}
+@media (min-width:740px){.editor-lineup{grid-template-columns:minmax(0,1fr) minmax(0,.44fr)}.plan-toolbar{grid-template-columns:repeat(4,minmax(0,1fr))}.starter-court{padding:14px;gap:14px}.starter-court label{padding:9px}}
 @media (max-width:390px){main{padding:14px}.starter-court{padding:4px}.starter-court label{padding:4px}}
-</style>
-<main><a href="/" style="color:#56ddd1">My matches</a><h2 id="team-title">Edit team lineup</h2><p id="editor-status" role="status">Loading team plan…</p><form id="editor" class="editor-form" hidden></form><p><a id="player-link" href="https://revenant-73.github.io/tvvc-team-rotations/15-black/" style="color:#56ddd1">Open player view</a></p><hr><section id="preview" hidden>
+.lineup-reserves,.planned-subs{display:block}.lineup-reserves fieldset,.planned-subs fieldset{border:1px solid #525960;border-radius:8px;margin:10px 0;padding:10px;min-width:0}.lineup-reserves label,.planned-subs label{margin:6px 0}.libero-targets{display:flex;flex-wrap:wrap;gap:4px 12px}.libero-targets label{display:inline-flex;align-items:center;gap:5px}.editor-form .libero-targets input{width:20px;min-height:20px}.editor-form .libero-targets label{min-height:32px}.lineup-reserves > p,.planned-subs > p{font-size:.9rem}</style>
+<main><div id="coach-tools"><a href="/" style="color:#56ddd1">My matches</a><h2 id="team-title">Edit team lineup</h2><p id="editor-status" role="status">Loading team plan…</p><form id="editor" class="editor-form" hidden></form><p><a id="player-link" href="?view=players" style="color:#56ddd1">Open player view</a></p><hr></div><nav id="player-resources" aria-label="Player resources" hidden><a href="/film-room.html" style="color:#56ddd1">Film Room · Watch the lessons</a></nav><p id="publication-status" role="status"></p><section id="preview" hidden>
 <strong id="preview-team">TVVC</strong><h1>Six rotations in motion</h1>
 <nav id="rot" aria-label="Rotation"></nav>
 <nav aria-label="Diagram controls"><button id="serve">Serving</button><button id="receive">Serve receive</button><button id="play">Play movement</button><button id="reset">Reset</button><button id="show-formation">Show receive formation</button><button id="show-release">Play release into offense</button></nav>
@@ -46,10 +44,10 @@
 <g id="players"></g><circle id="ball" r="8" fill="#fffaf0" stroke="#101419" stroke-width="2"/>
 </svg>
 <p id="notes"></p>
-<p class="hint">Use Serve receive to see the passing formation and release into offense for the selected system. Use Serving to see how the team moves into defense.</p>
-<p class="hint">Teal = setter · Coral = right side · Purple = libero · Gold = defensive specialist · White ring = passer in serve receive</p>
-<p class="hint" id="extra">Set 2 option. The third outside can replace either starting outside.</p>
+<p class="hint">Animations follow the selected system’s standard movement paths.</p>
+<p class="hint">Teal = setter · Coral = right side · Purple = libero · White ring = passing lane in serve receive</p>
+
 </section></main>
-<script defer src="/rotation-editor.js"></script>
+<script type="module" src="/rotation-editor.js"></script>
 </html>
 

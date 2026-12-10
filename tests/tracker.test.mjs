@@ -112,6 +112,33 @@ test("a Hub launch opens a private session, saves a draft, and protects revision
   await db.execute("INSERT INTO lineup_team_coaches(team,coach_id) VALUES ('test-team','coach-a')");
   assert.deepEqual((await (await get("/api/roster", cookie)).json()).teams[0].players, [{ name: "Named player", number: "" }]);
   assert.deepEqual((await (await get("/api/roster", await login("different-coach"))).json()).teams, []);
+  const teamPlan = "/api/rotation-plans/test-team";
+  const flexible = {
+    version: 2, system: "5-1",
+    starters: ["Setter Name", "B", "C", "D", "E", "F"],
+    liberos: [
+      { player: "First Libero", replaces: ["C"] },
+      { player: "Second Libero", replaces: ["F"], servesFor: "F" },
+    ],
+    substitutions: [
+      { rotation: 2, incoming: "Reserve Name", outgoing: "B" },
+      { rotation: 4, incoming: "B", outgoing: "Reserve Name" },
+    ],
+    note: "Private details",
+  };
+  const invalid = { ...flexible, substitutions: [{ rotation: 2, incoming: "C", outgoing: "B" }] };
+  assert.equal((await post(teamPlan, cookie, { revision: 0, plan: invalid, publish: true })).status, 400);
+  assert.equal((await post(teamPlan, cookie, { revision: 0, plan: flexible, publish: true })).status, 200);
+  assert.deepEqual((await (await get(teamPlan, cookie)).json()).plans[0].plan, flexible);
+  const publicView = await (await get(teamPlan + "/published")).json();
+  assert.equal(publicView.version, 2);
+  assert.deepEqual(publicView.courts[1].serve[0], { label: "Sub 1", libero: false });
+  assert.deepEqual(publicView.courts[2].receive[5], { label: "Sub 1", libero: false });
+  assert.deepEqual(publicView.courts[3].serve[4], { label: "P2", libero: false });
+  assert.deepEqual(publicView.courts[2].serve[0], { label: "P3", libero: false });
+  assert.deepEqual(publicView.courts[2].receive[0], { label: "Libero 1", libero: true });
+  assert.deepEqual(publicView.courts[5].serve[0], { label: "Libero 2", libero: true });
+  assert.doesNotMatch(JSON.stringify(publicView), /Setter Name|Reserve Name|First Libero|Second Libero|Private details/);
   const players = Array.from({ length: 6 }, (_, i) => ({
     number: i < 2 ? "" : "" + (i + 1),
     name: "Player " + (i + 1),
