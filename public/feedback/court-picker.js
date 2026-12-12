@@ -7,7 +7,16 @@ window.pickCourtPlayer = function ({ title, choices, select, manual = false, cle
   dialog.setAttribute("aria-label", title);
   const heading = document.createElement("h2");
   heading.textContent = title;
-  dialog.append(heading);
+  const header = document.createElement("div");
+  header.className = "picker-heading";
+  const close = document.createElement("button");
+  close.type = "button";
+  close.className = "picker-close";
+  close.textContent = "×";
+  close.setAttribute("aria-label", "Close player list");
+  close.onclick = () => dialog.close();
+  header.append(heading, close);
+  dialog.append(header);
   function action(label, handler) {
     const button = document.createElement("button");
     button.type = "button";
@@ -36,7 +45,6 @@ window.pickCourtPlayer = function ({ title, choices, select, manual = false, cle
     dialog.append(empty);
   }
   if (clear) action("Clear assignment", () => choose(null));
-  action("Cancel", () => dialog.close());
   dialog.onclose = () => dialog.remove();
   document.body.append(dialog);
   dialog.showModal();

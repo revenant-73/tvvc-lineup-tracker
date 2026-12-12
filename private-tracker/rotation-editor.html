@@ -29,7 +29,33 @@
 .editor-actions [type=submit]:last-child{background:#56ddd1;color:#101419;border-color:#56ddd1}
 @media (min-width:740px){.editor-lineup{grid-template-columns:minmax(0,1fr) minmax(0,.44fr)}.plan-toolbar{grid-template-columns:repeat(4,minmax(0,1fr))}.starter-court{padding:14px;gap:14px}.starter-court label{padding:9px}}
 @media (max-width:390px){main{padding:14px}.starter-court{padding:4px}.starter-court label{padding:4px}}
-.lineup-reserves,.planned-subs{display:block}.lineup-reserves fieldset,.planned-subs fieldset{border:1px solid #525960;border-radius:8px;margin:10px 0;padding:10px;min-width:0}.lineup-reserves label,.planned-subs label{margin:6px 0}.libero-targets{display:flex;flex-wrap:wrap;gap:4px 12px}.libero-targets label{display:inline-flex;align-items:center;gap:5px}.editor-form .libero-targets input{width:20px;min-height:20px}.editor-form .libero-targets label{min-height:32px}.lineup-reserves > p,.planned-subs > p{font-size:.9rem}.court-picker{width:min(92vw,24rem);max-height:78vh;overflow:auto;background:#202930;color:#fff;border-radius:12px}.court-picker button{display:block;width:100%;margin:.35rem 0;min-height:44px}.starter-court button{color:#124640;background:#f8e9d1;width:100%;min-height:60px}.starter-court > div{min-width:0;padding:2px}.starter-court input[hidden],.starter-court select[hidden]{display:none}#players [role=button]{cursor:pointer}#builder-tool{font:inherit;padding:8px}</style>
+.lineup-reserves,.planned-subs{display:block}.lineup-reserves fieldset,.planned-subs fieldset{border:1px solid #525960;border-radius:8px;margin:10px 0;padding:10px;min-width:0}.lineup-reserves label,.planned-subs label{margin:6px 0}.libero-targets{display:flex;flex-wrap:wrap;gap:4px 12px}.libero-targets label{display:inline-flex;align-items:center;gap:5px}.editor-form .libero-targets input{width:20px;min-height:20px}.editor-form .libero-targets label{min-height:32px}.lineup-reserves > p,.planned-subs > p{font-size:.9rem}.court-picker{width:min(92vw,24rem);max-height:78vh;overflow:auto;background:#202930;color:#fff;border-radius:12px}.court-picker button{display:block;width:100%;margin:.35rem 0;min-height:44px}.starter-court button{color:#124640;background:#f8e9d1;width:100%;min-height:60px}.starter-court > div{min-width:0;padding:2px}.starter-court input[hidden],.starter-court select[hidden]{display:none}#players [role=button]{cursor:pointer}#builder-tool{font:inherit;padding:8px}
+.court-picker .picker-heading {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding-bottom: 6px;
+  background-color: inherit;
+}
+.picker-heading h2 { margin: 0; overflow-wrap: anywhere; }
+.court-picker .picker-close {
+  flex: 0 0 44px;
+  width: 44px;
+  height: 44px;
+  margin: 0;
+  padding: 0;
+  border: 2px solid currentColor;
+  border-radius: 50%;
+  background: transparent;
+  color: inherit;
+  font: 700 28px/1 system-ui, sans-serif;
+  cursor: pointer;
+}
+</style>
 <main><div id="coach-tools"><a href="/?app=planner" style="color:#56ddd1">Lineup Planner teams</a> · <a href="/" style="color:#56ddd1">Lineup Tracker</a><h2 id="team-title">Edit team lineup</h2><p id="editor-status" role="status">Loading team plan…</p><form id="editor" class="editor-form" hidden></form><p><a id="player-link" href="?view=players" style="color:#56ddd1">Open player view</a></p><hr></div><nav id="player-resources" aria-label="Player resources" hidden><a href="/film-room.html" style="color:#56ddd1">Film Room · Watch the lessons</a></nav><p id="publication-status" role="status"></p><section id="preview" hidden>
 <strong id="preview-team">TVVC</strong><h1>Six rotations in motion</h1>
 <div id="planner-mode" hidden><label>Formation builder <select id="builder-tool"><option value="lineup">Lineup</option><option value="position">Positioning</option></select></label><p id="builder-help"></p></div>
@@ -49,6 +75,7 @@
 <p class="hint">Teal = setter · Coral = right side · Purple = libero · White ring = passing lane in serve receive</p>
 
 </section></main>
+<script src="/court-name.js"></script>
 <script src="/court-picker.js"></script>
 <script type="module" src="/rotation-editor.js"></script>
 </html>

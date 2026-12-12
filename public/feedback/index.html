@@ -9,6 +9,7 @@
     <link rel="icon" type="image/png" href="tvvc-crest.png" />
     <link rel="apple-touch-icon" href="tvvc-crest.png" />
     <link rel="stylesheet" href="courtline.css" />
+    <script defer src="court-name.js"></script>
     <script defer src="engine.js"></script>
     <script defer src="court-picker.js"></script>
     <script defer src="formation-defaults.js"></script>
@@ -49,7 +50,8 @@
             <h1 id="page-title">Match center</h1>
             <p id="match-detail"></p>
           </div>
-          <div class="match-actions">
+          <button type="button" class="match-options-toggle standard" data-action="match-options" aria-controls="match-options" aria-expanded="false">Match options</button>
+          <div class="match-actions" id="match-options">
             <button class="standard" data-action="report">Match report</button>
             <button class="text-button" data-roster-editor>My roster</button>
             <button class="text-button" id="correct-match" data-action="correct"></button>
@@ -80,7 +82,7 @@
                 ><button data-mode="receive">Serve receive</button>
               </div>
               <button class="text-button" id="edit-formation" data-action="edit">
-                <span data-icon="pencil"></span>Edit
+                <span data-icon="pencil"></span>Move players
               </button>
             </div>
             <div class="formation-planner" id="formation-planner" hidden>

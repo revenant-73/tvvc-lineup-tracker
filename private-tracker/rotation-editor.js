@@ -209,7 +209,7 @@ import { plannedCourt, rotationSlots } from "./rotation-lineup.mjs";
     });
     liberoList.previousElementSibling.disabled = liberoList.children.length >= 2;
     courtSelections.forEach((summary, index) => {
-      summary.textContent = "P" + (index + 1) + " · " + (fields[index].value || "Choose player");
+      summary.textContent = "P" + (index + 1) + " · " + (window.courtPlayerName(fields[index].value) || "Choose player");
     });
     const plan = current();
     plan.starters = plan.starters.map((name, index) => name || "P" + (index + 1));

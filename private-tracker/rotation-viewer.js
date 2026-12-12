@@ -138,8 +138,9 @@ function draw(t){
     const title=svg('title');
     title.textContent=fullName;
     g.append(title);
-    const label=svg('text',{y:5,'font-size':fullName.length>13?12:16});
-    label.textContent=fullName.length>19?fullName.slice(0,18)+'…':fullName;
+    const courtName=config ? window.courtPlayerName(fullName) : fullName;
+    const label=svg('text',{y:5,'font-size':courtName.length>13?12:16});
+    label.textContent=courtName.length>19?courtName.slice(0,18)+'…':courtName;
     g.append(label);
     const zone=svg('text',{x:-49,y:-8,'font-size':9});
     zone.textContent=p.zone;

@@ -60,3 +60,15 @@
   .bar-inner:has(#match-navigation:not([hidden])) .account-nav { margin-right: 0; }
   .account-nav { font-size: .8rem; }
 }
+
+@media (max-width: 700px) {
+  .bar-inner:has(#match-navigation:not([hidden])) {
+    display: grid;
+    grid-template-columns: minmax(0,1fr) auto;
+    gap: 0 6px;
+  }
+  .bar-inner:has(#match-navigation:not([hidden])) .brand { grid-column: 1; }
+  .bar-inner .account-nav { grid-column: 2; }
+  .bar-inner #match-navigation:not([hidden]) { grid-column: 1; }
+  .bar-inner:has(#match-navigation:not([hidden])) #storage { grid-column: 2; }
+}

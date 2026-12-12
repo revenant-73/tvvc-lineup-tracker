@@ -92,6 +92,14 @@
     el("storage").title = storageProblem;
   }
 
+  // Court orientation is local to the scorer's view.
+  const orientationKey = "courtline.scoreboard." + (new URLSearchParams(location.search).get("id") || "device");
+  let swapped = false;
+  try { swapped = sessionStorage.getItem(orientationKey) === "swapped"; } catch {}
+  function displayScore(score) {
+    return swapped ? `${score.away} – ${score.home}` : `${score.home} – ${score.away}`;
+  }
+
   function render() {
     el("welcome").hidden = started;
     el("match-navigation").hidden = !started;
@@ -102,8 +110,10 @@
     const set = match.sets.at(-1);
     el("match-detail").textContent = `${match.sample ? "Sample lineup" : "Indoor volleyball"} · Best of ${match.bestOf}`;
     el("correct-match").textContent = engine.undoKind(match) ? "Edit team names" : "Edit match setup";
+    const left = swapped ? "away" : "home";
+    const right = swapped ? "home" : "away";
     function teamScore(side) {
-      return `<div class="team-score ${side}"><div class="team-copy"><span class="team-key">${side === "home" ? "Home" : "Away"}</span><strong>${sideName(side)}</strong></div><span class="score-number">${v.score[side]}</span></div>`;
+      return `<div class="team-score ${side}"><div class="team-copy"><strong>${sideName(side)}</strong></div><span class="score-number">${v.score[side]}</span></div>`;
     }
     const player = v.serving === "home" ? v.lineup[0] : v.awayLineup?.[0];
     const server = player
@@ -115,15 +125,15 @@
       ? `${sideName(v.matchWinner || v.setWinner)} won the ${v.matchWinner ? "match" : "set"}`
       : `Serving · ${player ? sideName(v.serving) + " · " : ""}${server}`;
     el("scoreboard").innerHTML =
-      `<div class="score-main">${teamScore("home")}<div class="set-status"><span class="set-chip">SET ${v.setNumber}</span><span class="set-small">${v.setWinner ? "Final" : `To ${v.target}`}</span></div>${teamScore("away")}</div><div class="score-foot"><span class="serve-line">${icon(v.setWinner ? "check" : "ball")} ${serving}</span><span class="set-totals">Sets &nbsp;<b>${v.wins.home} – ${v.wins.away}</b></span></div>`;
+      `<div class="score-main">${teamScore(left)}<div class="set-status"><span class="set-chip">SET ${v.setNumber}</span><span class="set-small">${v.setWinner ? "Final" : `To ${v.target}`}</span><button type="button" class="swap-sides" data-action="swap-sides">Swap sides</button></div>${teamScore(right)}</div><div class="score-foot"><span class="serve-line">${icon(v.setWinner ? "check" : "ball")} ${serving}</span><span class="set-totals">Sets &nbsp;<b>${displayScore(v.wins)}</b></span></div>`;
     const compactServing = v.setWinner ? `${v.matchWinner ? "Match" : "Set"} won · ${sideName(v.matchWinner || v.setWinner)}` : `Serving · ${server}${player ? " · " + sideName(v.serving) : ""}`;
-    el("compact-score").innerHTML = `<div class="compact-teams"><span>${sideName("home")}</span><strong>${v.score.home} – ${v.score.away}</strong><span>${sideName("away")}</span></div><div class="compact-detail"><b>Set ${v.setNumber}</b><span>${compactServing}</span></div>`;
+    el("compact-score").innerHTML = `<div class="compact-teams"><span class="${left}">${sideName(left)}</span><strong>${displayScore(v.score)}</strong><span class="${right}">${sideName(right)}</span></div><div class="compact-detail"><b>Set ${v.setNumber}</b><span>${compactServing}</span></div>`;
     const undo = engine.undoKind(match);
     el("undo").disabled = !undo;
     el("undo").innerHTML = `${icon("undo")}${undo ? "Undo " + (undo === "set" ? "set start" : undo) : "Undo"}`;
     el("entry-body").innerHTML = v.setWinner
       ? `<div class="complete-state"><h3>${sideName(v.matchWinner || v.setWinner)} won ${v.matchWinner ? "the match" : `set ${v.setNumber}`}.</h3><button class="primary" data-action="${v.matchWinner ? "new-match" : "next"}">${v.matchWinner ? "Start new match" : "Start next set"}</button></div>`
-      : `<div class="scoring-columns">${scoringColumn("home")}${scoringColumn("away")}</div>`;
+      : `<div class="scoring-columns">${scoringColumn(left)}${scoringColumn(right)}</div>`;
     const rows = engine.activity(set).slice(-3).reverse();
     if (rows.length) {
       const last = rows[0];
@@ -167,7 +177,7 @@
         const server = r.serving === "away" && !fullSet.awayPlayers ? sideName("away") : escape(r.serverName);
         detail = ` · Serve: ${server} · R${r.rotation}`;
       }
-      return `<li><span class="team-dot ${side}"></span><div class="recent-info"><strong>${title}</strong><small>${sideName(side)}${detail}</small></div><span class="log-score">${r.score.home} – ${r.score.away}</span></li>`;
+      return `<li><span class="team-dot ${side}"></span><div class="recent-info"><strong>${title}</strong><small>${sideName(side)}${detail}</small></div><span class="log-score">${displayScore(r.score)}</span></li>`;
     }).join("")}</ol>`;
   }
 
@@ -186,7 +196,7 @@
     el("markers").innerHTML = lineup
       .map((p, i) => {
         const active = i === 0 && v.serving === "home" && !v.setWinner && rotation === v.rotation;
-        return `<button type="button" data-zone="${i + 1}" ${!draft && (rotation !== v.rotation || v.setWinner) ? "disabled" : ""} class="marker${active ? " server" : ""}${draft && i === draft.zone ? " selected" : ""}" style="left:${points[i].x}%;top:${points[i].y}%" aria-label="Position ${i + 1}, number ${escape(p.number)}, ${escape(p.name)}${active ? ", serving" : ""}"><span class="shirt">${escape(p.number || p.name.split(" ").map(part => part[0]).slice(0,2).join(""))}<span class="zone-key">P${i + 1}</span>${active ? icon("ball") : ""}</span><span class="marker-name" title="${escape(p.name)}">${escape(p.name)}</span></button>`;
+        return `<button type="button" data-zone="${i + 1}" ${!draft && (rotation !== v.rotation || v.setWinner) ? "disabled" : ""} class="marker${active ? " server" : ""}${draft && i === draft.zone ? " selected" : ""}" style="left:${points[i].x}%;top:${points[i].y}%" aria-label="Position ${i + 1}, number ${escape(p.number)}, ${escape(p.name)}${active ? ", serving" : ""}"><span class="shirt">${escape(p.number || p.name.split(" ").map(part => part[0]).slice(0,2).join(""))}<span class="zone-key">P${i + 1}</span>${active ? icon("ball") : ""}</span><span class="marker-name" title="${escape(p.name)}">${escape(window.courtPlayerName(p.name))}</span></button>`;
       })
       .join("");
   }
@@ -207,7 +217,7 @@
     el("preview-label").hidden = !planning;
     el("rotation").textContent = `Rotation ${rotation}`;
     el("court-title").lastChild.textContent = draft ? "Formation edit" : planning ? "Formation preview" : "Live court";
-    el("substitute").disabled = Boolean(v.setWinner) || rotation !== v.rotation;
+    el("substitute").disabled = Boolean(draft) || Boolean(v.setWinner) || rotation !== v.rotation;
     el("draft-notice").hidden = !saved;
     if (saved) {
       const description = `Rotation ${saved.rotation} · ${modeNames[saved.mode]}`;
@@ -219,14 +229,14 @@
       b.setAttribute("aria-pressed", b.dataset.mode === mode);
       b.disabled = Boolean(draft);
     });
-    el("edit-formation").hidden = privateBuild || mode === "rotation" || Boolean(saved) || Boolean(v.setWinner);
+    el("edit-formation").hidden = mode === "rotation" || Boolean(saved) || Boolean(v.setWinner);
     el("court").classList.toggle("editing", Boolean(draft));
     el("court").classList.toggle("service-view", mode === "serve");
     el("court-footer").classList.toggle("editing", Boolean(draft));
     if (draft) {
       const lineup = engine.lineupAtRotation(match, draft.rotation);
       el("court-footer").innerHTML =
-        `<div class="editor-tools"><p class="helper">Choose a player, then tap the court or use the arrows to move them.</p><div class="editor-toolbar"><label>Player<select id="edit-player">${lineup.map((p, i) => `<option value="${i}" ${i === draft.zone ? "selected" : ""}>P${i + 1} · ${playerDisplay(p)}</option>`).join("")}</select></label><div class="arrow-tools">${[
+        `<div class="editor-tools"><p class="helper">Tap a player, then tap their new spot. Use the arrows for small adjustments.</p><div class="editor-toolbar"><label>Player<select id="edit-player">${lineup.map((p, i) => `<option value="${i}" ${i === draft.zone ? "selected" : ""}>P${i + 1} · ${playerDisplay(p)}</option>`).join("")}</select></label><div class="arrow-tools">${[
           ["left", "←"],
           ["up", "↑"],
           ["down", "↓"],
@@ -325,7 +335,7 @@
       : { number: number.value, name: name.value };
   }
 
-  const playerLabel = player => (player.number ? "#" + player.number + " · " : "") + player.name;
+  const playerLabel = (player, name = player.name) => (player.number ? "#" + player.number + " · " : "") + name;
   function setup(intent, plan = null) {
     const next = intent === "next";
     const correcting = intent === "correct";
@@ -345,7 +355,7 @@
     ).join("");
     dialog(
       next ? `Set ${v.setNumber + 1} setup` : correcting ? "Edit match setup" : replacing ? "Start new match" : "Set up match",
-      `<form id="setup-form">${teams}<label>First serve<select name="firstServe"><option value="home">Home team</option><option value="away" ${first === "away" ? "selected" : ""}>Away team</option></select></label><fieldset><legend>Starting lineup</legend><p class="helper roster-help">Tap a position, then choose a player.</p><button type="button" class="text-button" data-roster-editor>Manage roster</button><div class="setup-net">Net</div><div id="starting-six"></div><strong>Set liberos (optional)</strong><div id="set-liberos"></div></fieldset><details class="opponent"><summary>Opponent serving order (optional)</summary><p class="helper">Enter all six jersey numbers to track the opponent’s server.</p><div class="opponent-fields">${awayFields}</div></details>${replacing && !session ? '<label class="confirm-row"><input type="checkbox" required>Replace the current match and its history on this device.</label>' : ""}<p class="error" role="alert"></p><div class="dialog-actions">${cancel}<button class="primary" type="submit">${next ? "Start set" : correcting ? "Save setup" : replacing ? "Start new match" : "Start match"}</button></div></form>`,
+      `<form id="setup-form">${teams}<label>Who serves first?<select name="firstServe"><option value="home">Us</option><option value="away" ${first === "away" ? "selected" : ""}>Them</option></select></label><fieldset><legend>Starting lineup</legend><p class="helper roster-help">Tap a position, then choose a player.</p><button type="button" class="text-button" data-roster-editor>Manage roster</button><div class="setup-net">Net</div><div id="starting-six"></div><strong>Set liberos (optional)</strong><div id="set-liberos"></div></fieldset><details class="opponent"><summary>Opponent serving order (optional)</summary><p class="helper">Enter all six jersey numbers to track the opponent’s server.</p><div class="opponent-fields">${awayFields}</div></details>${replacing && !session ? '<label class="confirm-row"><input type="checkbox" required>Replace the current match and its history on this device.</label>' : ""}<p class="error" role="alert"></p><div class="dialog-actions">${cancel}<button class="primary" type="submit">${next ? "Start set" : correcting ? "Save setup" : replacing ? "Start new match" : "Start match"}</button></div></form>`,
     );
     const form = el("setup-form");
     let starters = players.slice();
@@ -381,7 +391,7 @@
         const player = group[index];
         const button = document.createElement("button");
         button.type = "button";
-        button.textContent = label + " · " + (player?.name ? playerLabel(player) : "Choose player");
+        button.textContent = label + " · " + (player?.name ? playerLabel(player, window.courtPlayerName(player.name)) : "Choose player");
         button.onclick = () => window.pickCourtPlayer({
           title: label, manual: !available.some(team => team.name === home), clear: Boolean(player?.name),
           choices: [...choices.values()].filter(p => !assigned.includes(engine.playerKey(p)))
@@ -571,6 +581,17 @@
     el("notice").textContent = message;
   }
   const actions = {
+    "match-options": () => {
+      const toggle = document.querySelector(".match-options-toggle");
+      toggle.setAttribute("aria-expanded", String(toggle.getAttribute("aria-expanded") !== "true"));
+    },
+    "swap-sides": () => {
+      swapped = !swapped;
+      try { sessionStorage.setItem(orientationKey, swapped ? "swapped" : "normal"); } catch {}
+      render();
+      el("scoreboard").querySelector(".swap-sides").focus({ preventScroll: true });
+      announce("Scoreboard sides swapped.");
+    },
     setup: () => setup("initial"),
     sample: () => {
       commit(() => ({ ...engine.createMatch(), sample: true }));
@@ -600,13 +621,13 @@
       store(setDraft(match, { rotation, mode, points: engine.formation(match, mode, rotation), zone: 0 }));
       editing = true;
       renderCourt();
-      el("edit-player").focus();
+      el("markers").querySelector(".selected").focus({ preventScroll: true });
     },
     "resume-edit": () => {
       mode = match.sets.at(-1).formationDraft.mode;
       editing = true;
       renderCourt();
-      el("edit-player").focus();
+      el("markers").querySelector(".selected").focus({ preventScroll: true });
     },
     "cancel-edit": () => {
       commit(() => setDraft(match, null));
@@ -660,6 +681,7 @@
     const draft = match.sets.at(-1).formationDraft;
     try {
       store(setDraft(match, { ...draft, ...changes }));
+      el("edit-player").value = String(match.sets.at(-1).formationDraft.zone);
       renderMarkers(draft.rotation);
     } catch (error) {
       dialog("Match update", `<p class="dialog-copy">${escape(error.message)}</p>`);
@@ -679,8 +701,10 @@
     const marker = e.target.closest("[data-zone]");
     if (marker) {
       const zone = Number(marker.dataset.zone);
-      if (editing) changeDraft({ zone: zone - 1 });
-      else chooseReplacement(zone);
+      if (editing) {
+        changeDraft({ zone: zone - 1 });
+        el("markers").querySelector(".selected")?.focus({ preventScroll: true });
+      } else chooseReplacement(zone);
       return;
     }
     if (!editing) return;
