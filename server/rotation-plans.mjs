@@ -61,7 +61,10 @@ function publicPlan(plan, slots) {
   if (plan.version !== 2) return { version: 1, system: plan.system, dsFor: plan.dsFor };
   const reserves = [...new Set(plan.substitutions.map(sub => sub.incoming))]
     .filter(player => !plan.starters.includes(player));
-  const labels = plan.starters.map((_, index) => "P" + (index + 1));
+  // A practice lineup uses role labels in place of athletes. Only these fixed
+  // labels may appear publicly; a coach's roster selections stay anonymous.
+  const roles = ["Setter 1", "Outside 1", "Middle 1", plan.system === "5-1" ? "Right Side 1" : "Setter 2", "Outside 2", "Middle 2"];
+  const labels = plan.starters.map((player, index) => player === roles[index] ? roles[index] : "P" + (index + 1));
   return {
     version: 2, system: plan.system, formations: plan.formations,
     courts: slots.map((_, rotation) => Object.fromEntries(["serve", "receive"].map(mode => [

@@ -141,6 +141,16 @@ test("a Hub launch opens a private session, saves a draft, and protects revision
   assert.deepEqual(publicView.courts[2].receive[0], { label: "Libero 1", libero: true });
   assert.deepEqual(publicView.courts[5].serve[0], { label: "Libero 2", libero: true });
   assert.doesNotMatch(JSON.stringify(publicView), /Setter Name|Reserve Name|First Libero|Second Libero|Private details/);
+  const practicePlan = {
+    version: 2, system: "4-2",
+    starters: ["Setter 1", "Outside 1", "Middle 1", "Setter 2", "Outside 2", "Private Athlete"],
+    liberos: [], substitutions: [],
+  };
+  assert.equal((await post(teamPlan, cookie, { revision: 1, id: randomUUID(), plan: practicePlan, publish: true })).status, 200);
+  const practiceView = await (await get(teamPlan + "/published")).json();
+  assert.deepEqual(practiceView.courts[0].receive.map(player => player.label),
+    ["Setter 1", "Outside 1", "Middle 1", "Setter 2", "Outside 2", "P6"]);
+  assert.doesNotMatch(JSON.stringify(practiceView), /Private Athlete/);
   const players = Array.from({ length: 6 }, (_, i) => ({
     number: i < 2 ? "" : "" + (i + 1),
     name: "Player " + (i + 1),
