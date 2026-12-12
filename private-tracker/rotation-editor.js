@@ -18,6 +18,8 @@ import { plannedCourt, rotationSlots } from "./rotation-lineup.mjs";
       const response = await fetch(endpoint + "/published", { cache: "no-store" });
       if (!response.ok) throw Error("This team’s player view is unavailable.");
       window.publishedRotation = await response.json();
+      document.getElementById("preview").classList.add("player-view");
+      document.getElementById("diagram-controls").replaceWith(document.getElementById("player-controls").content.cloneNode(true));
       await import("/rotation-viewer.js");
       document.getElementById("preview").hidden = false;
     } catch (error) {

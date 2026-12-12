@@ -55,12 +55,55 @@
   font: 700 28px/1 system-ui, sans-serif;
   cursor: pointer;
 }
+.player-controls {
+  display: grid;
+  gap: 14px;
+  padding: clamp(12px, 2vw, 18px);
+  border: 1px solid #35474d;
+  border-radius: 12px;
+  background: #161e23;
+}
+.player-controls fieldset { min-width: 0; margin: 0; border: 0; padding: 0; }
+.player-controls legend { padding: 0 0 7px; font-size: .95rem; font-weight: 700; }
+.player-controls .choices { display: grid; gap: 6px; }
+.player-controls #rot { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+.player-controls .teams, .player-controls .moves { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.player-controls button { min-height: 44px; padding: 7px 5px; line-height: 1.2; }
+.player-controls button:active { border-color: #56ddd1; }
+.player-controls .movement { border-top: 1px solid #35474d; padding-top: 12px; }
+.player-controls .moves button { text-align: left; padding: 8px 10px; }
+.player-controls .moves button small { display: block; margin-top: 3px; font: 400 .82rem/1.3 system-ui; color: #c7d8d8; }
+.player-controls #play { border-color: #56bbb4; }
+.player-view #status { margin-bottom: 0; }
+.player-view #phase { margin: 2px 0 8px; color: #c7d8d8; }
+@media (min-width: 660px) {
+  .player-controls { grid-template-columns: 3fr 2fr; column-gap: 24px; }
+  .player-controls .movement { grid-column: 1 / -1; }
+  .player-controls .moves { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+}
 </style>
 <main><div id="coach-tools"><a href="/?app=planner" style="color:#56ddd1">Lineup Planner teams</a> · <a href="/" style="color:#56ddd1">Lineup Tracker</a><h2 id="team-title">Edit team lineup</h2><p id="editor-status" role="status">Loading team plan…</p><form id="editor" class="editor-form" hidden></form><p><a id="player-link" href="?view=players" style="color:#56ddd1">Open player view</a></p><hr></div><nav id="player-resources" aria-label="Player resources" hidden><a href="/film-room.html" style="color:#56ddd1">Film Room · Watch the lessons</a></nav><p id="publication-status" role="status"></p><section id="preview" hidden>
 <strong id="preview-team">TVVC</strong><h1>Six rotations in motion</h1>
 <div id="planner-mode" hidden><label>Formation builder <select id="builder-tool"><option value="lineup">Lineup</option><option value="position">Positioning</option></select></label><p id="builder-help"></p></div>
-<nav id="rot" aria-label="Rotation"></nav>
+<div id="diagram-controls"><nav id="rot" aria-label="Rotation"></nav>
 <nav aria-label="Diagram controls"><button id="serve">Serving</button><button id="receive">Serve receive</button><button id="play">Play movement</button><button id="reset">Reset</button><button id="show-formation">Show receive formation</button><button id="show-release">Play release into offense</button></nav>
+</div>
+<template id="player-controls">
+  <div class="player-controls">
+    <fieldset><legend>Choose your rotation</legend><div class="choices" id="rot"></div></fieldset>
+    <fieldset><legend>Who’s serving?</legend>
+      <div class="choices teams"><button id="serve">We serve</button><button id="receive">They serve</button></div>
+    </fieldset>
+    <div class="movement"><fieldset><legend>Where do I move?</legend>
+      <div class="choices moves">
+        <button id="play"><span id="play-label">Watch serve receive</span><small id="play-help">Follow your spot into passing position.</small></button>
+        <button id="show-formation">Show passing spots<small>Jump straight to where we line up to pass.</small></button>
+        <button id="show-release">Watch the offense<small>See where you go after the pass.</small></button>
+        <button id="reset">Back to start<small>Show the starting spots for this rotation.</small></button>
+      </div>
+    </fieldset></div>
+  </div>
+</template>
 <p id="status" aria-live="polite"></p><p id="phase"></p>
 <svg id="court" viewBox="0 0 650 665" role="img" aria-labelledby="title desc">
 <title id="title">Volleyball rotation diagram</title><desc id="desc"></desc>

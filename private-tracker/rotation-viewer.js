@@ -30,7 +30,9 @@ let rotation=0, mode='receive', frame=0, timer=0;
 const rot=get('rot');
 for(let i=0;i<6;i++){
   const button=document.createElement('button');
-  button.textContent='Rotation '+(i+1);
+  const label='Rotation '+(i+1);
+  button.textContent=config?label:String(i+1);
+  button.setAttribute('aria-label',label);
   button.onclick=()=>{rotation=i;reset();};
   rot.append(button);
 }
@@ -162,7 +164,12 @@ function draw(t){
 }
 function reset(){
   cancelAnimationFrame(timer);
-  get('play').textContent=useGuide()?'Play into serve receive':'Play movement';
+  if (config) {
+    get('play').textContent=useGuide()?'Play into serve receive':'Play movement';
+  } else {
+    get('play-label').textContent=useGuide()?'Watch serve receive':'Watch our defense';
+    get('play-help').textContent=useGuide()?'Follow your spot into passing position.':'Follow your spot after we serve.';
+  }
   get('show-formation').hidden=!useGuide();
   get('show-release').hidden=!useGuide();
   frame=0;
@@ -188,6 +195,13 @@ function reset(){
 }
 get('serve').onclick=()=>{mode='serve';reset();};
 get('receive').onclick=()=>{mode='receive';reset();};
+if (!config) {
+  document.querySelector('.player-controls .moves').addEventListener('click', event => {
+    if (event.target.closest('button')) {
+      get('court').scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'instant' });
+    }
+  }, { capture: true });
+}
 get('reset').onclick=reset;
 get('show-formation').onclick=()=>{cancelAnimationFrame(timer);frame=.38;draw(frame);};
 get('show-release').onclick=()=>animate(.38,1,2400);
