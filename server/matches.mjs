@@ -77,7 +77,7 @@ const rally = z.object({
   rotation: zone,
 });
 const coordinate = z.number().min(0).max(100);
-const formations = z.record(
+export const formations = z.record(
   z.string().regex(/^[1-6]-(serve|receive)$/),
   z.array(z.object({ x: coordinate, y: coordinate })).length(6),
 );
@@ -90,11 +90,14 @@ const set = z
     number: z.int().min(1).max(5),
     players: lineup,
     awayPlayers: lineup.nullable(),
+    liberos: z.array(player).max(2).optional(),
+    bench: z.array(player).optional(),
     firstServe: side,
     rallies: z.array(rally),
     substitutions: z.array(
       z.object({
         afterRally: points,
+        kind: z.literal("libero").optional(),
         side: side.optional(),
         slot: z.int().min(0).max(5),
         player,

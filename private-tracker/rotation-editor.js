@@ -6,8 +6,8 @@ import { plannedCourt, rotationSlots } from "./rotation-lineup.mjs";
   if (!/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(team)) return;
   const endpoint = "/api/rotation-plans/" + team;
   const teamName = team.replaceAll("-", " ").toUpperCase();
-  document.title = "TVVC " + teamName + " · Rotation editor";
-  document.getElementById("team-title").textContent = "Edit " + teamName + " lineup";
+  document.title = "TVVC " + teamName + " · Lineup Planner";
+  document.getElementById("team-title").textContent = "Lineup Planner · " + teamName;
   document.getElementById("preview-team").textContent = "TVVC / " + teamName;
   document.getElementById("player-link").href = "?team=" + team + "&view=players";
   if (new URLSearchParams(location.search).get("view") === "players") {
@@ -31,6 +31,7 @@ import { plannedCourt, rotationSlots } from "./rotation-lineup.mjs";
   const fields = [];
   const courtSelections = [];
   let rosterNames = [];
+  let formations = {};
   let revision;
   let activeId, selected, plans, picker, title, system, savedSignature, liberoList, subList, note;
   function labeled(text, control) {
@@ -51,6 +52,7 @@ import { plannedCourt, rotationSlots } from "./rotation-lineup.mjs";
     system.value = item.plan.system;
     const plan = item.plan.version === 2 ? item.plan : migrate(item.plan);
     plan.starters.forEach((name, index) => assign(fields[index], name));
+    formations = structuredClone(plan.formations ?? {});
     note.value = plan.note ?? "";
     liberoList.replaceChildren();
     subList.replaceChildren();
@@ -174,7 +176,7 @@ import { plannedCourt, rotationSlots } from "./rotation-lineup.mjs";
         rotation: Number(fieldValue(row, "rotation")),
         incoming: fieldValue(row, "incoming"), outgoing: fieldValue(row, "outgoing"),
       })),
-      note: note.value.trim(),
+      formations, note: note.value.trim(),
     };
   }
   const preview = {};
@@ -207,7 +209,7 @@ import { plannedCourt, rotationSlots } from "./rotation-lineup.mjs";
     });
     liberoList.previousElementSibling.disabled = liberoList.children.length >= 2;
     courtSelections.forEach((summary, index) => {
-      summary.textContent = fields[index].selectedOptions[0]?.textContent ?? "Choose player";
+      summary.textContent = "P" + (index + 1) + " · " + (fields[index].value || "Choose player");
     });
     const plan = current();
     plan.starters = plan.starters.map((name, index) => name || "P" + (index + 1));
@@ -221,6 +223,8 @@ import { plannedCourt, rotationSlots } from "./rotation-lineup.mjs";
       message = error.message + " Preview shows the starting six and libero assignments.";
     }
     preview.system = plan.system;
+    preview.formations = formations;
+    preview.slots = slots;
     preview.court = (rotation, mode) => plannedCourt(plan, slots, rotation, mode === "serve");
     preview.note = message || plan.note;
     window.refreshRotationPreview?.();
@@ -261,7 +265,18 @@ import { plannedCourt, rotationSlots } from "./rotation-lineup.mjs";
     };
     const toolbar = document.createElement("div");
     toolbar.className = "plan-toolbar";
-    toolbar.append(labeled("Saved plans", picker), labeled("Plan name", title), labeled("System", system), duplicate);
+    const create = document.createElement("button");
+    create.type = "button";
+    create.textContent = "Create lineup";
+    create.onclick = () => {
+      if (savedSignature !== JSON.stringify([title.value, current()]) && !confirm("Discard unsaved changes?")) return;
+      open({ id: crypto.randomUUID(), title: "New lineup", plan: {
+        version: 2, system: system.value, starters: Array(6).fill(""), liberos: [], substitutions: [],
+      } });
+      title.focus();
+      title.select();
+    };
+    toolbar.append(create, labeled("Saved plans", picker), labeled("Plan name", title), labeled("System", system), duplicate);
     const lineup = document.createElement("div");
     lineup.className = "editor-lineup";
     const starters = document.createElement("fieldset");
@@ -284,14 +299,25 @@ import { plannedCourt, rotationSlots } from "./rotation-lineup.mjs";
     zones.forEach(zone => {
       const input = playerField("starter");
       input.setAttribute("aria-label", "Starting position " + zone);
-      const label = labeled("P" + zone, input);
-      if (input.tagName === "SELECT") {
-        const summary = document.createElement("span");
-        summary.className = "court-selection";
-        summary.setAttribute("aria-hidden", "true");
-        label.insertBefore(summary, input);
-        courtSelections[zone - 1] = summary;
-      }
+      const label = document.createElement("div");
+      const spot = document.createElement("button");
+      spot.type = "button";
+      spot.className = "court-selection";
+      spot.onclick = () => {
+        const plan = current();
+        const used = new Set([...plan.starters, ...plan.liberos.map(entry => entry.player)]);
+        window.pickCourtPlayer({
+          title: "Starting position " + zone,
+          choices: rosterNames.filter(name => !used.has(name)).map(name => ({ player: { name }, label: name })),
+          manual: rosterNames.length === 0,
+          clear: Boolean(input.value),
+          select: player => { assign(input, player?.name ?? ""); update(); },
+        });
+      };
+      input.hidden = true;
+      input.required = false;
+      label.replaceChildren(input, spot);
+      courtSelections[zone - 1] = spot;
       fields.push(input);
     });
     for (const index of [3, 2, 1, 4, 5, 0]) court.append(fields[index].parentElement);
@@ -315,7 +341,19 @@ import { plannedCourt, rotationSlots } from "./rotation-lineup.mjs";
     publish.type = "submit";
     const actions = document.createElement("div");
     actions.className = "editor-actions";
-    actions.append(save, publish);
+    const start = document.createElement("button");
+    start.type = "button";
+    start.textContent = "Start match from this lineup";
+    start.onclick = () => {
+      if (!plans.some(item => item.id === selected) || savedSignature !== JSON.stringify([title.value, current()])) {
+        status.textContent = "Save this lineup before starting a match.";
+        status.scrollIntoView({ block: "center" });
+        return;
+      }
+      const query = new URLSearchParams({ id: crypto.randomUUID(), setup: "1", team, plan: selected });
+      location.assign("/match?" + query);
+    };
+    actions.append(save, publish, start);
     form.append(actions);
     form.oninput = update;
     form.onsubmit = async event => {
@@ -340,6 +378,35 @@ import { plannedCourt, rotationSlots } from "./rotation-lineup.mjs";
         save.disabled = publish.disabled = false;
       }
     };
+    preview.replace = (rotation, zone, displayed) => {
+      const outgoing = preview.slots[rotation][(rotation + zone - 1) % 6];
+      const plan = current();
+      const liberos = plan.liberos.map(entry => entry.player);
+      const occupied = new Set([...preview.slots[rotation], ...liberos]);
+      const candidates = [...new Set([...rosterNames, ...plan.starters, ...plan.substitutions.map(sub => sub.incoming)])];
+      const liberoShowing = liberos.includes(displayed);
+      const choices = liberoShowing ? [{ player: { returnPlayer: true }, label: outgoing + " · Remove back-row replacement" }] :
+        candidates.filter(name => name && !occupied.has(name)).map(name => ({ player: { name }, label: name }));
+      if ([1,5,6].includes(zone)) liberos.forEach((name,index) => {
+        if (name && name !== displayed) choices.push({
+          player: { liberoIndex: index }, label: name + " · Libero for " + outgoing + " in the back row",
+        });
+      });
+      window.pickCourtPlayer({
+        title: "Rotation " + (rotation + 1) + " · Replace " + displayed, choices,
+        manual: !rosterNames.length && !liberoShowing,
+        select: player => {
+          if (player.returnPlayer || player.liberoIndex !== undefined) {
+            Array.from(liberoList.children).forEach((row,index) => {
+              const target = Array.from(row.querySelectorAll('input[type="checkbox"]')).find(box => box.value === outgoing);
+              if (target) target.checked = index === player.liberoIndex;
+            });
+          } else addSubstitution({ rotation: rotation + 1, outgoing, incoming: player.name });
+          update();
+        },
+      });
+    };
+    preview.move = (key, points) => { formations[key] = points; update(); };
     window.rotationPreview = preview;
     open(plans.find(plan => plan.id === activeId) ?? plans[0] ?? {
       id: crypto.randomUUID(), title: "Season lineup", plan: { version: 2, system: "6-2", starters: Array(6).fill(""), liberos: [], substitutions: [] },

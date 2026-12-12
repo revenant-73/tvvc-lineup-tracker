@@ -21,7 +21,7 @@ export function plannedCourt(plan, slots, rotation, serving) {
     const slot = (zone + rotation) % 6;
     const player = slots[rotation][slot];
     const libero = backRow.includes(zone) && plan.liberos.find(entry =>
-      entry.replaces.includes(player) && !(serving && zone === 0 && entry.servesFor !== player)
+      entry.player && entry.replaces.includes(player) && !(serving && zone === 0 && entry.servesFor !== player)
     );
     if (libero && !liberoOnCourt) {
       liberoOnCourt = true;

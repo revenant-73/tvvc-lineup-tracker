@@ -1265,3 +1265,13 @@ legend {
   aspect-ratio: 83 / 17;
   pointer-events: none;
 }
+
+#starting-six{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:5px;background:#ca9764;padding:8px}
+.setup-net{text-align:center;background:#1d504a;color:white;font-weight:bold}
+#starting-six button,#set-liberos button,.court-picker button{min-height:44px;white-space:normal;overflow-wrap:anywhere;padding:8px}
+#set-liberos{display:flex;flex-wrap:wrap;gap:6px;margin-block:8px}
+button.marker{pointer-events:auto;cursor:pointer;background:transparent;border:0;padding:0;font:inherit;color:inherit}
+button.marker:focus-visible{outline:3px solid #154a42}
+.court-picker{width:min(92vw,24rem);max-height:78vh;overflow:auto;padding:16px;border-radius:12px}
+.court-picker button{display:block;width:100%;margin:.35rem 0}
+button.marker:active:not(:disabled){transform:translate(-50%,-50%)}

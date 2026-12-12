@@ -60,6 +60,26 @@ function lineup(){
   });
 }
 function useGuide(){return mode==='receive';}
+let selectedZone = null;
+const tool = get('builder-tool');
+const positioning = () => config && tool.value === 'position';
+const courtHeight = () => mode === "serve" ? 590 / .83 : 590;
+function courtPoint(x,y) {
+  return { x:Math.max(6,Math.min(94,Math.round((x-55)/5.4))), y:Math.max(8,Math.min(94,Math.round((y-28)*100/courtHeight()))) };
+}
+if (config) {
+  get('planner-mode').hidden=false;
+  get('court').setAttribute('role','group');
+  tool.onchange=()=>{selectedZone=null;reset();};
+  get('court').addEventListener('click', event=>{
+    if (!positioning() || selectedZone===null) return;
+    const where=new DOMPoint(event.clientX,event.clientY).matrixTransform(get('court').getScreenCTM().inverse());
+    const points=Array.from(get('players').children, marker=>courtPoint(Number(marker.dataset.x),Number(marker.dataset.y)));
+    points[selectedZone-1]=courtPoint(where.x,where.y);
+    selectedZone=null;
+    config.move((rotation+1)+'-'+mode,points);
+  });
+}
 function draw(t){
   const players=lineup();
   const passers=players.filter(p=>['Outside 1','Outside 2'].includes(p.original)||p.role==='libero').sort((a,b)=>a.spot[0]-b.spot[0]||a.zone-b.zone);
@@ -76,9 +96,42 @@ function draw(t){
     const end=[lane,depth];
     const move=Math.min(1,Math.max(0,(t-.20)/.72));
     const eased=move*move*(3-2*move);
-    const [x,y]=useGuide() ? guidePosition(p.zone,t) :
+    let [x,y]=useGuide() ? guidePosition(p.zone,t) :
       [start[0]+(end[0]-start[0])*eased,start[1]+(end[1]-start[1])*eased];
+    const custom=(config?.formations ?? window.publishedRotation?.formations)?.[(rotation+1)+'-'+mode]?.[p.zone-1];
+    if (custom) {
+      const blend=mode==='serve'?1-eased:Math.min(1,t/.31,Math.max(0,(1-t)/.38));
+      const anchor=useGuide()?guidePosition(p.zone,.38):start;
+      x+=(55+5.4*custom.x-anchor[0])*blend;
+      y+=(28+courtHeight()*custom.y/100-anchor[1])*blend;
+    }
     const g=svg('g',{transform:'translate('+x+' '+y+')'});
+    if (config) {
+      g.dataset.x=x;
+      g.dataset.y=y;
+      g.setAttribute('role','button');
+      g.setAttribute('tabindex','0');
+      g.setAttribute('aria-label','P'+p.zone+' '+p.name);
+      const choose=()=>{
+        cancelAnimationFrame(timer);
+        if (positioning()) {
+          selectedZone=p.zone;
+          get('builder-help').textContent='Tap the court to position '+p.name+', or use the arrow keys.';
+        } else config.replace(rotation,p.zone,p.name);
+      };
+      g.onclick=event=>{event.stopPropagation();choose();};
+      g.onkeydown=event=>{
+        if (['Enter',' '].includes(event.key)) {event.preventDefault();choose();}
+        const delta={ArrowLeft:[-10,0],ArrowRight:[10,0],ArrowUp:[0,-10],ArrowDown:[0,10]}[event.key];
+        if (delta && positioning()) {
+          event.preventDefault();
+          const points=Array.from(layer.children,marker=>courtPoint(+marker.dataset.x,+marker.dataset.y));
+          points[p.zone-1]=courtPoint(x+delta[0],y+delta[1]);
+          config.move((rotation+1)+'-'+mode,points);
+          layer.children[p.zone-1]?.focus();
+        }
+      };
+    }
     const passer=mode==='receive'&&passers.includes(p);
     g.append(svg('rect',{x:-61,y:-20,width:122,height:40,rx:12,fill:colors[p.role],stroke:passer?'white':'#101419','stroke-width':passer?3:1}));
     const fullName=p.name;
@@ -125,7 +178,12 @@ function reset(){
     rotation===2?'Middle 1 serves. Libero enters after Middle 1’s serving turn.':system==='6-2' && rotation===3?'Setter 2 enters for Right Side 1 and sets from the back row.':rotation===5?'Libero serves in Middle 2’s spot.':system==='6-2' && rotation===0?'On the return to Rotation 1, Right Side 1 replaces Setter 2.':'';
   get('notes').textContent=[note, mode==='serve'?'Server shown behind the end line.':'White rings mark the passing lanes.'].filter(Boolean).join(' ');
   get('desc').textContent=players.map(p=>'Zone '+p.zone+': '+p.name).join('. ');
-  draw(0);
+  if (config) {
+    selectedZone=null;
+    get('builder-help').textContent=positioning()?'Tap a player, then tap their spot on the court.':'Tap a player to plan a substitution in this rotation.';
+  }
+  get('court').setAttribute('viewBox',mode==='serve' && flexible?'0 0 650 748':'0 0 650 665');
+  draw(positioning() && useGuide() ? .38 : 0);
 }
 get('serve').onclick=()=>{mode='serve';reset();};
 get('receive').onclick=()=>{mode='receive';reset();};

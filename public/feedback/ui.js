@@ -160,7 +160,7 @@
     return `<ol class="recent-list">${rows.map((r) => {
       const sub = r.type === "substitution";
       const side = sub ? r.side : r.winner;
-      const title = sub ? "Substitution" : escape(outcomeLabel(side, r.reason));
+      const title = sub ? (r.kind === "libero" ? "Libero replacement" : "Substitution") : escape(outcomeLabel(side, r.reason));
       let detail = "";
       if (sub) detail = ` · ${jersey(r.incoming)} in, ${jersey(r.outgoing)} out`;
       else if (fullSet) {
@@ -186,7 +186,7 @@
     el("markers").innerHTML = lineup
       .map((p, i) => {
         const active = i === 0 && v.serving === "home" && !v.setWinner && rotation === v.rotation;
-        return `<div class="marker${active ? " server" : ""}${draft && i === draft.zone ? " selected" : ""}" style="left:${points[i].x}%;top:${points[i].y}%" role="img" aria-label="Position ${i + 1}, number ${escape(p.number)}, ${escape(p.name)}${active ? ", serving" : ""}"><span class="shirt">${escape(p.number || p.name.split(" ").map(part => part[0]).slice(0,2).join(""))}<span class="zone-key">P${i + 1}</span>${active ? icon("ball") : ""}</span><span class="marker-name" title="${escape(p.name)}">${escape(p.name)}</span></div>`;
+        return `<button type="button" data-zone="${i + 1}" ${!draft && (rotation !== v.rotation || v.setWinner) ? "disabled" : ""} class="marker${active ? " server" : ""}${draft && i === draft.zone ? " selected" : ""}" style="left:${points[i].x}%;top:${points[i].y}%" aria-label="Position ${i + 1}, number ${escape(p.number)}, ${escape(p.name)}${active ? ", serving" : ""}"><span class="shirt">${escape(p.number || p.name.split(" ").map(part => part[0]).slice(0,2).join(""))}<span class="zone-key">P${i + 1}</span>${active ? icon("ball") : ""}</span><span class="marker-name" title="${escape(p.name)}">${escape(p.name)}</span></button>`;
       })
       .join("");
   }
@@ -198,11 +198,11 @@
     const draft = editing ? saved : null;
     const pregame = set.rallies.length === 0;
     const picker = el("preview-rotation");
-    const planning = pregame && mode !== "rotation";
+    const planning = !privateBuild && pregame && mode !== "rotation";
     const rotation = draft?.rotation ?? (planning ? Number(picker.value) : v.rotation);
     picker.value = String(rotation);
     picker.disabled = Boolean(saved);
-    el("formation-planner").hidden = !pregame || Boolean(saved);
+    el("formation-planner").hidden = privateBuild || !pregame || Boolean(saved);
     el("plan-formations").hidden = planning;
     el("preview-label").hidden = !planning;
     el("rotation").textContent = `Rotation ${rotation}`;
@@ -219,7 +219,7 @@
       b.setAttribute("aria-pressed", b.dataset.mode === mode);
       b.disabled = Boolean(draft);
     });
-    el("edit-formation").hidden = mode === "rotation" || Boolean(saved) || Boolean(v.setWinner);
+    el("edit-formation").hidden = privateBuild || mode === "rotation" || Boolean(saved) || Boolean(v.setWinner);
     el("court").classList.toggle("editing", Boolean(draft));
     el("court").classList.toggle("service-view", mode === "serve");
     el("court-footer").classList.toggle("editing", Boolean(draft));
@@ -283,6 +283,7 @@
     }
     if (includeMatch) {
       for (const set of match.sets) {
+        if (side === "home") [...(set.bench ?? []), ...(set.liberos ?? [])].forEach(add);
         (side === "home" ? set.players : set.awayPlayers || []).forEach(add);
         set.substitutions.filter(sub => (sub.side ?? "home") === side).forEach(sub => add(sub.player));
       }
@@ -324,7 +325,8 @@
       : { number: number.value, name: name.value };
   }
 
-  function setup(intent) {
+  const playerLabel = player => (player.number ? "#" + player.number + " · " : "") + player.name;
+  function setup(intent, plan = null) {
     const next = intent === "next";
     const correcting = intent === "correct";
     const replacing = started && intent === "new";
@@ -332,10 +334,10 @@
     const v = engine.view(match);
     const first = next ? (set.firstServe === "home" ? "away" : "home") : correcting ? set.firstServe : "home";
     const reuseHome = next || correcting || (replacing && !match.sample);
-    const players = reuseHome ? set.players : Array.from({ length: 6 }, () => ({}));
+    const players = plan?.starters ?? (reuseHome ? set.players : Array.from({ length: 6 }, () => ({})));
     const teams = next
       ? ""
-      : `${teamFields(match.home, correcting ? match.away : "")}<label>Match format<select name="bestOf"><option value="3">Best of 3 sets</option><option value="5" ${match.bestOf === 5 ? "selected" : ""}>Best of 5 sets</option></select></label>`;
+      : `${teamFields(plan?.team ?? match.home, correcting ? match.away : "")}<label>Match format<select name="bestOf"><option value="3">Best of 3 sets</option><option value="5" ${match.bestOf === 5 ? "selected" : ""}>Best of 5 sets</option></select></label>`;
     const awayFields = Array.from(
       { length: 6 },
       (_, i) =>
@@ -343,13 +345,15 @@
     ).join("");
     dialog(
       next ? `Set ${v.setNumber + 1} setup` : correcting ? "Edit match setup" : replacing ? "Start new match" : "Set up match",
-      `<form id="setup-form">${teams}<label>First serve<select name="firstServe"><option value="home">Home team</option><option value="away" ${first === "away" ? "selected" : ""}>Away team</option></select></label><fieldset><legend>Starting lineup</legend><p class="helper roster-help">Enter the six home players in court positions. P1 is right back.</p><button type="button" class="text-button" data-roster-editor>Manage roster</button><div id="starting-six"></div></fieldset><details class="opponent"><summary>Opponent serving order (optional)</summary><p class="helper">Enter all six jersey numbers to track the opponent’s server.</p><div class="opponent-fields">${awayFields}</div></details>${replacing && !session ? '<label class="confirm-row"><input type="checkbox" required>Replace the current match and its history on this device.</label>' : ""}<p class="error" role="alert"></p><div class="dialog-actions">${cancel}<button class="primary" type="submit">${next ? "Start set" : correcting ? "Save setup" : replacing ? "Start new match" : "Start match"}</button></div></form>`,
+      `<form id="setup-form">${teams}<label>First serve<select name="firstServe"><option value="home">Home team</option><option value="away" ${first === "away" ? "selected" : ""}>Away team</option></select></label><fieldset><legend>Starting lineup</legend><p class="helper roster-help">Tap a position, then choose a player.</p><button type="button" class="text-button" data-roster-editor>Manage roster</button><div class="setup-net">Net</div><div id="starting-six"></div><strong>Set liberos (optional)</strong><div id="set-liberos"></div></fieldset><details class="opponent"><summary>Opponent serving order (optional)</summary><p class="helper">Enter all six jersey numbers to track the opponent’s server.</p><div class="opponent-fields">${awayFields}</div></details>${replacing && !session ? '<label class="confirm-row"><input type="checkbox" required>Replace the current match and its history on this device.</label>' : ""}<p class="error" role="alert"></p><div class="dialog-actions">${cancel}<button class="primary" type="submit">${next ? "Start set" : correcting ? "Save setup" : replacing ? "Start new match" : "Start match"}</button></div></form>`,
     );
     const form = el("setup-form");
-    let starters = [];
+    let starters = players.slice();
+    let liberos = (plan?.liberos ?? (reuseHome ? set.liberos : []) ?? []).slice();
+    let bench = (plan?.bench ?? (reuseHome ? set.bench : []) ?? []).slice();
     const available = window.TeamRoster.teams();
     const homeField = form.elements.home;
-    if (homeField && available.length && !correcting) {
+    if (homeField && available.length && !correcting && (!plan || available.some(team => team.name === plan.team))) {
       const select = document.createElement("select");
       select.setAttribute("aria-label", "Club team");
       for (const team of available) select.add(new Option(team.name, team.name));
@@ -363,24 +367,47 @@
       };
     }
     function drawStarters(clear = false) {
-      const previous = clear === true ? Array.from({ length: 6 }, () => ({})) : starters.length ? starters.map(read => read()) : players;
-      const choices = teamPlayers("home", (next || correcting) && !match.sample, homeField?.value ?? match.home);
-      const fields = el("starting-six");
-      fields.replaceChildren();
-      starters = previous.map((player, index) => {
-        const row = document.createElement("div");
-        row.className = "starter-row";
-        row.innerHTML = `<strong>P${index + 1}</strong><div></div>`;
-        fields.append(row);
-        return playerPicker(row.lastElementChild, "Position " + (index + 1), choices, player, available.some(team => team.name === (homeField?.value ?? match.home)));
-      });
+      if (clear === true) {
+        starters = Array.from({ length: 6 }, () => ({}));
+        liberos = [];
+        bench = [];
+        plan = null;
+      }
+      const home = homeField?.value ?? match.home;
+      const roster = teamPlayers("home", (next || correcting) && !match.sample, home);
+      const choices = new Map([...bench, ...liberos.filter(p => p?.name), ...roster].map(p => [engine.playerKey(p), p]));
+      const assigned = [...starters, ...liberos].filter(Boolean).map(engine.playerKey);
+      function spot(container, label, group, index) {
+        const player = group[index];
+        const button = document.createElement("button");
+        button.type = "button";
+        button.textContent = label + " · " + (player?.name ? playerLabel(player) : "Choose player");
+        button.onclick = () => window.pickCourtPlayer({
+          title: label, manual: !available.some(team => team.name === home), clear: Boolean(player?.name),
+          choices: [...choices.values()].filter(p => !assigned.includes(engine.playerKey(p)))
+            .map(p => ({ player: p, label: playerLabel(p) })),
+          select: incoming => {
+            group[index] = incoming || {};
+            if (player?.name && !bench.some(p => engine.playerKey(p) === engine.playerKey(player))) bench.push(player);
+            drawStarters();
+            Array.from(container.children).find(b => b.textContent.startsWith(label + " ·"))?.focus();
+          },
+        });
+        container.append(button);
+      }
+      const court = el("starting-six");
+      court.replaceChildren();
+      for (const index of [3, 2, 1, 4, 5, 0]) spot(court, "P" + (index + 1), starters, index);
+      const group = el("set-liberos");
+      group.replaceChildren();
+      for (const index of [0, 1]) spot(group, "Libero " + (index + 1), liberos, index);
     }
     drawStarters();
     form.addEventListener("roster-saved", drawStarters);
     form.onsubmit = async (e) => {
       e.preventDefault();
       const data = new FormData(form);
-      const players = starters.map(read => read());
+      const players = starters;
       const awayPlayers = Array.from({ length: 6 }, (_, i) => ({ number: data.get("away" + i) }));
       const options = {
         players,
@@ -391,11 +418,16 @@
       if (submit.disabled) return;
       submit.disabled = true;
       try {
-        if (!next && !correcting) options.formations = await window.FormationDefaults.forNewMatch(replacing);
+        if (!next && !correcting) options.formations = { ...await window.FormationDefaults.forNewMatch(replacing), ...plan?.formations };
         if (!el("dialog").open || !form.isConnected) return;
         const updated = next ? engine.nextSet(match, options) : engine.createMatch({
           ...options, home: data.get("home"), away: data.get("away"), bestOf: data.get("bestOf"),
         });
+        const currentSet = updated.sets.at(-1);
+        currentSet.liberos = liberos.filter(p => p?.name);
+        currentSet.bench = bench.filter(p => p?.name);
+        const keys = [...currentSet.players, ...currentSet.liberos].map(engine.playerKey);
+        if (new Set(keys).size !== keys.length) throw Error("Choose a different player for each position and libero.");
         if (correcting) {
           updated.sets[0].formations = set.formations;
           if (set.formationDraft) updated.sets[0].formationDraft = set.formationDraft;
@@ -416,6 +448,33 @@
         submit.disabled = false;
       }
     };
+  }
+  function chooseReplacement(zone) {
+    const v = engine.view(match);
+    const set = match.sets.at(-1);
+    const leaving = v.lineup[zone - 1];
+    const liberos = new Set((set.liberos ?? []).map(engine.playerKey));
+    const active = new Set(v.lineup.map(engine.playerKey));
+    const lastEntry = liberos.has(engine.playerKey(leaving)) && engine.activity(set).reverse().find(row =>
+      row.side === "home" && row.incoming && engine.playerKey(row.incoming) === engine.playerKey(leaving));
+    const returning = lastEntry && engine.playerKey(lastEntry.outgoing);
+    const canEnter = p => !liberos.has(engine.playerKey(p)) || ([1,5,6].includes(zone) &&
+      !v.lineup.some((current, index) => index !== zone - 1 && liberos.has(engine.playerKey(current))));
+    const choices = teamPlayers("home", true).filter(p => !active.has(engine.playerKey(p)) && canEnter(p))
+      .sort((a, b) => Number(engine.playerKey(b) === returning) - Number(engine.playerKey(a) === returning));
+    window.pickCourtPlayer({
+      title: "Replace " + playerLabel(leaving),
+      manual: !window.TeamRoster.teams().some(team => team.name === match.home),
+      choices: choices.map(player => ({
+        player, label: playerLabel(player) + (liberos.has(engine.playerKey(player)) ? " · Libero" : engine.playerKey(player) === returning ? " · Return" : ""),
+      })),
+      select: player => {
+        try {
+          commit(() => engine.substitute(match, zone, player));
+          announce(player.name + " in for " + leaving.name + ".");
+        } catch (error) { dialog("Substitution", "<p>" + escape(error.message) + "</p>" + cancel); }
+      },
+    });
   }
   function substitution() {
     const v = engine.view(match);
@@ -467,7 +526,9 @@
         .reverse()
         .map((s) => {
           const rows = engine.activity(s).reverse();
-          return `<section class="log-group"><h3>Set ${s.number} · ${s.rallies.length} ${s.rallies.length === 1 ? "rally" : "rallies"} · ${s.substitutions.length} ${s.substitutions.length === 1 ? "substitution" : "substitutions"}</h3>${rows.length ? activityRows(rows, s) : '<p class="empty-log">No activity yet.</p>'}</section>`;
+          const regular = s.substitutions.filter(sub => sub.kind !== "libero").length;
+          const replacements = s.substitutions.length - regular;
+          return `<section class="log-group"><h3>Set ${s.number} · ${s.rallies.length} ${s.rallies.length === 1 ? "rally" : "rallies"} · ${regular} ${regular === 1 ? "substitution" : "substitutions"} · ${replacements} libero replacements</h3>${rows.length ? activityRows(rows, s) : '<p class="empty-log">No activity yet.</p>'}</section>`;
         })
         .join(""),
     );
@@ -615,6 +676,13 @@
     changeDraft({ points });
   }
   el("court").addEventListener("click", (e) => {
+    const marker = e.target.closest("[data-zone]");
+    if (marker) {
+      const zone = Number(marker.dataset.zone);
+      if (editing) changeDraft({ zone: zone - 1 });
+      else chooseReplacement(zone);
+      return;
+    }
     if (!editing) return;
     const r = el("court").getBoundingClientRect();
     move(((e.clientX - r.left) * 100) / r.width, ((e.clientY - r.top) * 100) / r.height);
@@ -629,12 +697,36 @@
     const launch = new URL(location.href);
     const sample = launch.searchParams.has("sample");
     const configure = launch.searchParams.has("setup");
-    if (sample || configure) {
+    if (sample || configure || launch.searchParams.has("plan")) {
       launch.searchParams.delete("sample");
       launch.searchParams.delete("setup");
       history.replaceState(null, "", launch);
       if (sample) actions.sample();
-      else setup("initial");
+      else if (launch.searchParams.has("plan")) {
+        try {
+          const team = launch.searchParams.get("team");
+          const response = await fetch("/api/rotation-plans/" + encodeURIComponent(team), { cache: "no-store" });
+          if (!response.ok) throw Error("Could not load this team plan.");
+          const state = await response.json();
+          const item = state.plans.find(p => p.id === launch.searchParams.get("plan"));
+          if (!item) throw Error("This saved plan is unavailable.");
+          const plan = item.plan;
+          const roster = state.roster ?? [];
+          const player = name => {
+            const key = name.toLowerCase();
+            const exact = roster.find(p => p.name.toLowerCase() === key);
+            const aliases = roster.filter(p => p.name.toLowerCase().startsWith(key + " "));
+            return exact ?? (aliases.length === 1 ? aliases[0] : { name, number: "" });
+          };
+          const reserves = plan.version === 2 ? plan.substitutions.map(sub => sub.incoming) :
+            [plan.setterSub, plan.ds, plan.outside].filter(Boolean);
+          setup("initial", {
+            team: state.teamName ?? team, starters: plan.starters.map(player),
+            liberos: (plan.liberos?.map(entry => entry.player) ?? [plan.libero].filter(Boolean)).map(player),
+            bench: [...new Set([...reserves, ...roster.map(p => p.name)])].map(player), formations: plan.formations,
+          });
+        } catch (error) { dialog("Lineup Planner", "<p>" + escape(error.message) + "</p>" + cancel); }
+      } else setup("initial");
     }
   }
 })();

@@ -31,7 +31,7 @@ window.PrivateTracker = (() => {
     const rows = new Map(matches.map(row => [row.id, row]));
     for (const pending of deviceMatches(coach)) rows.set(pending.id, pending);
     const section = el("private-home");
-    section.innerHTML = `<div class="page-heading"><h1>My matches</h1><div class="match-actions"><button class="standard" data-roster-editor>My roster</button><a class="primary" id="start-private">Start a match</a></div></div><ul id="lineup-history" class="private-history"></ul>`;
+    section.innerHTML = `<div class="page-heading"><h1>Lineup Tracker</h1><div class="match-actions"><button class="standard" data-roster-editor>My roster</button><a class="primary" id="start-private">Start a match</a></div></div><ul id="lineup-history" class="private-history"></ul>`;
     el("start-private").href = matchURL(crypto.randomUUID()) + "&setup=1";
     const list = el("lineup-history");
     const items = [...rows.values()].sort((a, b) => String(b.updated || "").localeCompare(String(a.updated || "")));
@@ -63,6 +63,11 @@ window.PrivateTracker = (() => {
     sample.className = "text-button";
     sample.textContent = "Try sample lineup";
     section.append(sample);
+    const planner = document.createElement("a");
+    planner.href = "/?app=planner";
+    planner.textContent = "Open Lineup Planner";
+    planner.className = "standard";
+    section.append(planner);
     section.hidden = false;
     document.title = "My matches • TVVC Lineup Tracker";
   }
@@ -109,7 +114,11 @@ window.PrivateTracker = (() => {
       const response = await fetch(isMatch ? "/api/matches/" + id : "/api/matches", {
         cache: "no-store", credentials: "same-origin", signal: AbortSignal.timeout(15000),
       });
-      if (response.status === 401) { signIn(isMatch ? id : null); return; }
+      if (response.status === 401) {
+        if (!isMatch && params.get("app") === "planner") location.replace("/auth/start?app=planner");
+        else signIn(isMatch ? id : null);
+        return;
+      }
       if (!response.ok) throw Error();
       const data = await response.json();
       if (typeof data.coach !== "string" || !data.coach) throw Error();
@@ -130,13 +139,17 @@ window.PrivateTracker = (() => {
       document.querySelector(".brand").href = "/";
       if (!isMatch) {
         if (!Array.isArray(data.matches)) throw Error();
-        history(data.matches);
-        for (const team of data.rotationTeams ?? []) {
+        const planning = params.get("app") === "planner";
+        if (planning) {
+          showMessage("Lineup Planner", data.rotationTeams?.length ? "Choose a team to build and test a lineup." : "Your coach account has no assigned planning teams.");
+          document.title = "TVVC Lineup Planner";
+        } else history(data.matches);
+        for (const team of planning ? data.rotationTeams ?? [] : []) {
           const editor = document.createElement("a");
           editor.className = "standard";
           editor.href = "/rotation-editor.html?team=" + encodeURIComponent(team);
           editor.textContent = "Edit " + team.replaceAll("-", " ") + " rotation plans";
-          home.querySelector(".match-actions").prepend(editor);
+          home.append(editor);
         }
         // Recheck the signed-in identity before showing a backgrounded match list.
         document.addEventListener("visibilitychange", () => {

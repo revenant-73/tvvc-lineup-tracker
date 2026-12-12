@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { plannedCourt, rotationSlots } from "../private-tracker/rotation-lineup.mjs";
-import { coachTeams } from "./matches.mjs";
+import { coachTeams, formations } from "./matches.mjs";
 
 const label = z.string().trim().min(1).max(36);
 const systems = z.enum(["5-1", "4-2", "6-2"]);
@@ -26,12 +26,13 @@ const flexibleShape = z.object({
   starters: z.array(label).length(6),
   liberos: z.array(z.object({
     player: label,
-    replaces: z.array(label).min(1),
+    replaces: z.array(label),
     servesFor: label.optional(),
   })).max(2),
   substitutions: z.array(z.object({
     incoming: label, outgoing: label, rotation: z.int().min(1).max(6),
   })),
+  formations: formations.optional(),
   note: z.string().trim().max(160).optional(),
 });
 
@@ -62,7 +63,7 @@ function publicPlan(plan, slots) {
     .filter(player => !plan.starters.includes(player));
   const labels = plan.starters.map((_, index) => "P" + (index + 1));
   return {
-    version: 2, system: plan.system,
+    version: 2, system: plan.system, formations: plan.formations,
     courts: slots.map((_, rotation) => Object.fromEntries(["serve", "receive"].map(mode => [
       mode, plannedCourt(plan, slots, rotation, mode === "serve").map(({ player, libero }) => ({
         libero,
@@ -119,10 +120,10 @@ export async function rotationPlan(req, db, env, coach, readSave, json) {
   const stored = collection(row);
   if (req.method === "GET") {
     const { rows: rosterRows } = await db.execute({
-      sql: "SELECT players FROM lineup_team_rosters WHERE team=?", args: [team],
+      sql: "SELECT name,players FROM lineup_team_rosters WHERE team=?", args: [team],
     });
     const roster = rosterRows.length ? JSON.parse(rosterRows[0].players) : [];
-    return json({ revision, ...stored, roster, published: Boolean(row?.published) });
+    return json({ revision, ...stored, roster, teamName: rosterRows[0]?.name, published: Boolean(row?.published) });
   }
   const input = await readSave(req, saveShape, "plan. Check player selections and rotation numbers");
   if (input instanceof Response) return input;

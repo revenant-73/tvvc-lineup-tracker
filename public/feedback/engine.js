@@ -158,6 +158,11 @@ const Courtline = (() => {
     const rotation = side === "home" ? before.rotation : before.awayRotation;
     const slot = (zone - 1 + rotation - 1) % 6;
     const entry = { side, slot, player: cleaned[zone - 1], afterRally: set.rallies.length };
+    const designated = side === "home" ? set.liberos ?? [] : [];
+    const isLibero = p => designated.some(libero => playerKey(libero) === playerKey(p));
+    if (isLibero(entry.player) || isLibero(lineup[zone - 1])) entry.kind = "libero";
+    check(cleaned.filter(isLibero).length <= 1, "Only one libero can be on court.");
+    if (isLibero(entry.player)) check([1, 5, 6].includes(zone), "Choose a back-row position for the libero.");
     return replaceSet(match, { ...set, substitutions: [...set.substitutions, entry] });
   }
 
@@ -177,7 +182,7 @@ const Courtline = (() => {
       while (set.substitutions[nextSub]?.afterRally === count) {
         const sub = set.substitutions[nextSub++];
         const side = sub.side ?? "home";
-        events.push({ type: "substitution", side, outgoing: slots[side][sub.slot], incoming: sub.player, score });
+        events.push({ type: "substitution", ...(sub.kind ? { kind: sub.kind } : {}), side, outgoing: slots[side][sub.slot], incoming: sub.player, score });
         slots[side][sub.slot] = sub.player;
       }
     }

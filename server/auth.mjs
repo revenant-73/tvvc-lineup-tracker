@@ -45,7 +45,7 @@ export function start(req, env) {
     cookie(
       req,
       "flow",
-      verifier + "." + (uuid.test(target) ? target : ""),
+      verifier + "." + (uuid.test(target) ? target : new URL(req.url).searchParams.get("app") === "planner" ? "planner" : ""),
       300,
     ),
   ]);
@@ -101,7 +101,7 @@ export async function finish(req, db, env) {
   );
   if (!changed.rowsAffected) return invalid();
   return redirect(
-    matchId && uuid.test(matchId) ? "/match?id=" + matchId : "/",
+    matchId && uuid.test(matchId) ? "/match?id=" + matchId : matchId === "planner" ? "/?app=planner" : "/",
     [
       cookie(req, "session", session, sessionSeconds),
       cookie(req, "flow", "", 0),

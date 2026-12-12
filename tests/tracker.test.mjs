@@ -47,8 +47,8 @@ test("a Hub launch opens a private session, saves a draft, and protects revision
       connect,
     );
   const id = randomUUID();
-  async function login(coach) {
-    const start = await get("/auth/start?match=" + id);
+  async function login(coach, planner = false) {
+    const start = await get(planner ? "/auth/start?app=planner" : "/auth/start?match=" + id);
     const challenge = new URL(start.headers.get("location")).searchParams.get(
       "challenge",
     );
@@ -69,12 +69,12 @@ test("a Hub launch opens a private session, saves a draft, and protects revision
       sign(null, Buffer.from(payload), privateKey).toString("base64url");
     assert.equal((await get(path)).status, 403);
     const finish = await get(path, flow);
-    assert.equal(finish.headers.get("location"), "/match?id=" + id);
+    assert.equal(finish.headers.get("location"), planner ? "/?app=planner" : "/match?id=" + id);
     assert.equal((await get(path, flow)).status, 403);
     return finish.headers.getSetCookie()[0].split(";")[0];
   }
   assert.equal((await get("/api/matches")).status, 401);
-  const cookie = await login("coach-a");
+  const cookie = await login("coach-a", true);
   const path = "/api/rotation-plans/15-black";
   const plan = {
     starters: ["A", "B", "C", "D", "E", "F"],
@@ -124,6 +124,7 @@ test("a Hub launch opens a private session, saves a draft, and protects revision
       { rotation: 2, incoming: "Reserve Name", outgoing: "B" },
       { rotation: 4, incoming: "B", outgoing: "Reserve Name" },
     ],
+    formations: {"2-serve":Array.from({length:6}, () => ({x:25,y:70}))},
     note: "Private details",
   };
   const invalid = { ...flexible, substitutions: [{ rotation: 2, incoming: "C", outgoing: "B" }] };
@@ -132,6 +133,7 @@ test("a Hub launch opens a private session, saves a draft, and protects revision
   assert.deepEqual((await (await get(teamPlan, cookie)).json()).plans[0].plan, flexible);
   const publicView = await (await get(teamPlan + "/published")).json();
   assert.equal(publicView.version, 2);
+  assert.deepEqual(publicView.formations, flexible.formations);
   assert.deepEqual(publicView.courts[1].serve[0], { label: "Sub 1", libero: false });
   assert.deepEqual(publicView.courts[2].receive[5], { label: "Sub 1", libero: false });
   assert.deepEqual(publicView.courts[3].serve[4], { label: "P2", libero: false });
@@ -161,7 +163,9 @@ test("a Hub launch opens a private session, saves a draft, and protects revision
         awayPlayers: null,
         firstServe: "home",
         rallies: [],
-        substitutions: [],
+        liberos: [{ name: "Libero", number: "12" }],
+        bench: [{ name: "Reserve", number: "14" }],
+        substitutions: [{ side: "home", slot: 0, afterRally: 0, player: { name: "Libero", number: "12" }, kind: "libero" }],
         formations: {},
         formationDraft,
       },
