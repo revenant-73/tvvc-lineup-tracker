@@ -2,8 +2,9 @@
 
 function summarizeRallies(sets) {
   const team = () => ({
-    points: 0, earned: 0, kills: 0, blocks: 0, aces: 0, serviceErrors: 0,
-    unforced: 0, unspecifiedErrors: 0, other: 0, serves: 0, serveWins: 0,
+    points: 0, earned: 0, kills: 0, blocks: 0, aces: 0,
+    unforced: 0, errorsByType: Object.fromEntries([...window.Courtline.errorTypes, "Unspecified"].map(type => [type, 0])),
+    serves: 0, serveWins: 0,
     receives: 0, sideouts: 0,
   });
   const teams = { home: team(), away: team() };
@@ -36,10 +37,11 @@ function summarizeRallies(sets) {
         case "Kill": won.kills++; won.earned++; break;
         case "Block": won.blocks++; won.earned++; break;
         case "Ace": won.aces++; won.earned++; break;
-        case "Service error": lost.serviceErrors++; break;
-        case "Unforced error": lost.unforced++; break;
-        case "Opponent error": lost.unspecifiedErrors++; break;
-        default: won.other++;
+        default: {
+          const type = rally.reason === "Service error" ? "Serving" : rally.errorType;
+          lost.unforced++;
+          lost.errorsByType[window.Courtline.errorTypes.includes(type) ? type : "Unspecified"]++;
+        }
       }
     }
   }
@@ -67,12 +69,10 @@ function showMatchReport(match, dialog, escape) {
     }
     const rows = [
       ["Points won", "points"], ["Earned points", "earned"], ["Kills", "kills"], ["Aces", "aces"],
-      ["Scoring blocks", "blocks"], ["Service errors", "serviceErrors"], ["Tagged unforced errors", "unforced"],
-      ["Unspecified errors", "unspecifiedErrors"], ["Other points won", "other"],
+      ["Scoring blocks", "blocks"], ["Unforced errors", "unforced"],
     ];
     const tips = [];
-    if (home.unforced) tips.push(`Your team gave up ${home.unforced} ${home.unforced === 1 ? "point" : "points"} on tagged unforced errors. Review those rallies when choosing a practice drill.`);
-    if (home.serviceErrors) tips.push(`Your team missed ${home.serviceErrors} of ${home.serves} serves. Review serve targets and risk on those misses.`);
+    if (home.errorsByType.Serving) tips.push(`Your team missed ${home.errorsByType.Serving} of ${home.serves} serves. Review serve targets and risk on those misses.`);
     const candidates = rotations.map((r, i) => ({ ...r, number: i + 1 }))
       .filter(r => r.receives - r.sideouts >= 2)
       .sort((a, b) => (b.receives - b.sideouts) - (a.receives - a.sideouts) || a.sideouts / a.receives - b.sideouts / b.receives);
@@ -87,7 +87,11 @@ function showMatchReport(match, dialog, escape) {
       <tbody>${rows.map(([label, key]) => `<tr><th scope="row">${label}</th><td>${home[key]}</td><td>${away[key]}</td></tr>`).join("")}
       <tr><th scope="row">Won on serve</th><td>${rate(home.serveWins, home.serves)}</td><td>${rate(away.serveWins, away.serves)}</td></tr>
       <tr><th scope="row">Side-out rate</th><td>${rate(home.sideouts, home.receives)}</td><td>${rate(away.sideouts, away.receives)}</td></tr></tbody></table>
-      <p class="helper">Earned points are kills, aces and scoring blocks. Errors count against the team that made them. Only rallies tagged as unforced count in that row.</p>
+      <p class="helper">Kills, aces and scoring blocks are earned points. Every other point counts as an unforced error by the team that lost the rally.</p>
+      <table class="report-table"><caption>Unforced errors by type</caption>
+      <thead><tr><th scope="col">Cause</th><th scope="col">${escape(match.home)}</th><th scope="col">${escape(match.away)}</th></tr></thead>
+      <tbody>${Object.keys(home.errorsByType).filter(type => type !== "Unspecified" || home.errorsByType[type] || away.errorsByType[type]).map(type =>
+        `<tr><th scope="row">${type}</th><td>${home.errorsByType[type]}</td><td>${away.errorsByType[type]}</td></tr>`).join("")}</tbody></table>
       <table class="report-table rotation-report"><caption>${escape(match.home)} by rotation</caption>
       <thead><tr><th scope="col">Rotation</th><th scope="col">Won–lost</th><th scope="col">Won on serve</th><th scope="col">Side-out</th></tr></thead>
       <tbody>${rotations.map((r, i) => `<tr><th scope="row">R${i + 1}</th><td>${r.won}–${r.lost}</td><td>${rate(r.serveWins, r.serves)}</td><td>${rate(r.sideouts, r.receives)}</td></tr>`).join("")}</tbody></table>

@@ -630,7 +630,7 @@ p {
   --accent: var(--home-dark);
   --wash: var(--teal-wash);
   display: grid;
-  grid-row: span 7; /* Team heading plus the six rally outcomes. */
+  grid-row: span 5;
   grid-template-rows: subgrid;
   min-width: 0;
 }
@@ -638,6 +638,9 @@ p {
   --accent: var(--away-dark);
   --wash: var(--coral-wash);
 }
+.scoring-column [data-reason="Unforced error"] { grid-row: -2 / -1; }
+.error-choices { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.error-choices button { min-height: 44px; }
 .scoring-column h3 {
   margin: 0 0 2px;
   padding: 6px 2px;
@@ -1337,7 +1340,7 @@ button.marker:active:not(:disabled){transform:translate(-50%,-50%)}
   .scoring-columns { gap: 4px 8px; }
   .scoring-column {
     grid-template-columns: repeat(2, minmax(0, 1fr));
-    grid-row: span 4;
+    grid-row: span 3;
     column-gap: 4px;
   }
   .scoring-column h3 {
@@ -1347,6 +1350,7 @@ button.marker:active:not(:disabled){transform:translate(-50%,-50%)}
     font-size: 1rem;
   }
   .scoring-column h3 span { display: inline; margin-right: .4em; }
+  .scoring-column [data-reason="Unforced error"] { grid-column: 2; }
   .outcome {
     justify-content: center;
     text-align: center;

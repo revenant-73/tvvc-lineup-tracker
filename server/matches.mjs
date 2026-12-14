@@ -71,11 +71,13 @@ const rally = z.object({
     "Opponent error",
     "Other",
   ]),
+  errorType: z.enum(["Serving", "Blocking", "Attacking", "Communication", "Fault"]).optional(),
   score: z.object({ home: points, away: points }),
   serving: side,
   serverName: name,
   rotation: zone,
-});
+}).refine(r => r.errorType === undefined || (r.reason === "Unforced error" &&
+  (r.errorType !== "Serving" || r.winner !== r.serving)));
 const coordinate = z.number().min(0).max(100);
 export const formations = z.record(
   z.string().regex(/^[1-6]-(serve|receive)$/),

@@ -2,6 +2,7 @@
 
 const Courtline = (() => {
   const storageKey = "courtline.match.v1";
+  const errorTypes = Object.freeze(["Serving", "Blocking", "Attacking", "Communication", "Fault"]);
   const starters = [
     { name: "M. Rivera", number: "7" }, { name: "A. Chen", number: "12" },
     { name: "J. Brooks", number: "4" }, { name: "S. Kim", number: "9" },
@@ -131,15 +132,22 @@ const Courtline = (() => {
   function reasons(match, winner) {
     const set = match.sets.at(-1);
     const serving = set.rallies.at(-1)?.winner ?? set.firstServe;
-    return ["Kill", "Block", team(winner) === serving ? "Ace" : "Service error", "Unforced error", "Opponent error", "Other"];
+    return team(winner) === serving ? ["Kill", "Block", "Ace", "Unforced error"] : ["Kill", "Block", "Unforced error"];
   }
 
-  function record(match, winner, reason) {
+  function record(match, winner, reason, errorType) {
     const before = view(match);
     check(!before.setWinner, "This set is complete.");
-    check(reasons(match, winner).includes(reason), "Choose an outcome available for this team.");
+    const available = reasons(match, winner);
+    const legacy = reason === "Other" || reason === "Opponent error" || (reason === "Service error" && winner !== before.serving);
+    check(available.includes(reason) || legacy, "Choose an outcome available for this team.");
+    if (errorType !== undefined) {
+      check(reason === "Unforced error" && errorTypes.includes(errorType), "Choose an error type.");
+      check(errorType !== "Serving" || winner !== before.serving, "Only the serving team can make a serving error.");
+    }
     const score = { ...before.score, [winner]: before.score[winner] + 1 };
     const rally = { winner, reason, score, serving: before.serving, serverName: before.serverName, rotation: before.rotation };
+    if (errorType !== undefined) rally.errorType = errorType;
     const set = match.sets.at(-1);
     return replaceSet(match, { ...set, rallies: [...set.rallies, rally] });
   }
@@ -263,7 +271,7 @@ const Courtline = (() => {
   }
 
   return {
-    createMatch, renameTeams, view, record, reasons, activity, undoKind, undo, substitute,
+    createMatch, renameTeams, view, record, reasons, errorTypes, activity, undoKind, undo, substitute,
     playerKey, nextSet, lineupAtRotation, formation, saveFormation, load, hasSavedMatch, persist
   };
 })();

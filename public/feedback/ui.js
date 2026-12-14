@@ -28,10 +28,7 @@
     Kill: "hit",
     Block: "block",
     Ace: "target",
-    "Opponent error": "x",
     "Unforced error": "x",
-    "Service error": "x",
-    Other: "more",
   };
   const escape = (value) =>
     String(value ?? "").replace(
@@ -137,7 +134,7 @@
     const rows = engine.activity(set).slice(-3).reverse();
     if (rows.length) {
       const last = rows[0];
-      const label = last.type === "point" ? `${escape(outcomeLabel(last.winner, last.reason))} · ${sideName(last.winner)}` : `${playerDisplay(last.incoming)} in, ${playerDisplay(last.outgoing)} out · ${sideName(last.side)}`;
+      const label = last.type === "point" ? `${escape(outcomeLabel(last.winner, last.reason, last.errorType))} · ${sideName(last.winner)}` : `${playerDisplay(last.incoming)} in, ${playerDisplay(last.outgoing)} out · ${sideName(last.side)}`;
       el("compact-score").insertAdjacentHTML("beforeend", `<div class="compact-last"><b>Last</b><span>${label}</span></div>`);
     }
     el("recent").innerHTML = rows.length
@@ -146,10 +143,9 @@
     renderCourt();
   }
 
-  function outcomeLabel(side, reason) {
+  function outcomeLabel(side, reason, errorType) {
     const fault = side === "home" ? "Their" : "Our";
-    if (reason === "Opponent error") return fault + " error";
-    if (reason === "Unforced error") return fault + " unforced error";
+    if (reason === "Opponent error" || reason === "Unforced error") return fault + " error" + (errorType ? " · " + errorType : "");
     if (reason === "Service error") return fault + " serve error";
     return reason === "Other" ? "Other point" : reason;
   }
@@ -170,7 +166,7 @@
     return `<ol class="recent-list">${rows.map((r) => {
       const sub = r.type === "substitution";
       const side = sub ? r.side : r.winner;
-      const title = sub ? (r.kind === "libero" ? "Libero replacement" : "Substitution") : escape(outcomeLabel(side, r.reason));
+      const title = sub ? (r.kind === "libero" ? "Libero replacement" : "Substitution") : escape(outcomeLabel(side, r.reason, r.errorType));
       let detail = "";
       if (sub) detail = ` · ${jersey(r.incoming)} in, ${jersey(r.outgoing)} out`;
       else if (fullSet) {
@@ -260,6 +256,12 @@
     el("dialog").scrollTop = 0;
   }
   const cancel = '<button type="button" class="standard" data-action="close">Cancel</button>';
+  function chooseError(winner) {
+    const serving = engine.view(match).serving;
+    const choices = engine.errorTypes.filter(type => type !== "Serving" || serving !== winner);
+    const buttons = choices.map(type => `<button type="button" class="standard" data-winner="${winner}" data-reason="Unforced error" data-error-type="${type}">${type}</button>`).join("");
+    dialog(outcomeLabel(winner, "Unforced error"), `<p>Choose the error to award a point to <strong>${sideName(winner)}</strong>.</p><div class="error-choices">${buttons}</div><div class="dialog-actions">${cancel}</div>`);
+  }
   function teamFields(home, away) {
     return `<div class="form-row"><label>Home team<input name="home" value="${escape(home)}" required maxlength="48"></label><label>Away team<input name="away" value="${escape(away)}" required maxlength="48"></label></div>`;
   }
@@ -655,10 +657,15 @@
         renderCourt();
       }
       if (d.reason && d.winner) {
-        commit(() => engine.record(match, d.winner, d.reason));
+        if (d.reason === "Unforced error" && !d.errorType) {
+          chooseError(d.winner);
+          return;
+        }
+        commit(() => engine.record(match, d.winner, d.reason, d.errorType));
+        if (d.errorType) el("dialog").close();
         const v = engine.view(match);
         announce(`Point to ${match[d.winner]}. ${v.score.home} to ${v.score.away}.`);
-        const focus = document.querySelector(`[data-winner="${d.winner}"][data-reason="${d.reason}"]`) || el("undo");
+        const focus = el("entry-body").querySelector(`[data-winner="${d.winner}"][data-reason="${d.reason}"]`) || el("undo");
         focus?.focus({ preventScroll: true });
       }
       if (d.nudge && editing) {

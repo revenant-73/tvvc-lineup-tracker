@@ -172,7 +172,10 @@ test("a Hub launch opens a private session, saves a draft, and protects revision
         players,
         awayPlayers: null,
         firstServe: "home",
-        rallies: [],
+        rallies: [{
+          winner: "away", reason: "Unforced error", errorType: "Serving",
+          serving: "home", serverName: "Libero", rotation: 1, score: { home: 0, away: 1 },
+        }],
         liberos: [{ name: "Libero", number: "12" }],
         bench: [{ name: "Reserve", number: "14" }],
         substitutions: [{ side: "home", slot: 0, afterRally: 0, player: { name: "Libero", number: "12" }, kind: "libero" }],
